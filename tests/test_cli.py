@@ -1,5 +1,6 @@
 """Tests for cli.py — URL parsing, path normalization, file detection, resolution parsing."""
 import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -75,6 +76,32 @@ def silent_startup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNam
     exe.touch()
     return SimpleNamespace(app=app, qt_app=qt_app, socket=socket, server=server, lock=lock,
                            window=window, exe=exe)
+
+
+def test_steam_wrapper_does_not_copy_ppdb_next_to_game(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from portprotonqt.cli import add_steam_compat_tool
+
+    monkeypatch.setattr("portprotonqt.cli.get_steam_home", lambda: tmp_path)
+    assert add_steam_compat_tool(force_install=True)
+    wrapper = tmp_path / "compatibilitytools.d/PortProtonQt/portproton"
+    config = tmp_path / ".config/PortProtonQt.conf"
+    config.parent.mkdir()
+    config.write_text(f"portdata_path = {tmp_path}\n")
+    profile = tmp_path / "steam_scripts/1222700.exe.ppdb"
+    profile.parent.mkdir()
+    profile.write_text('export PW_MANGOHUD="1"\n')
+    game = tmp_path / "game.exe"
+    game.touch()
+
+    subprocess.run(
+        [str(wrapper), "run", str(game)], check=True,
+        env={"PATH": os.defpath, "HOME": str(tmp_path), "SteamAppId": "1222700",
+             "PPQT_BIN_PATH": "/bin/true", "UPDATE_CT_PPQT": "1"},
+    )
+
+    assert not game.with_suffix(".exe.ppdb").exists()
 
 
 @pytest.mark.parametrize("file_uri", [False, True])
