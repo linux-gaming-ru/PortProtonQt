@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import orjson
-from pytest import MonkeyPatch
+from pytest import MonkeyPatch, mark
 
 from portprotonqt.egs_api import EGSAPI
 from portprotonqt.localization import get_store_content_languages
@@ -32,6 +32,25 @@ def test_build_command_places_confirmation_before_subcommand(
     assert api.build_command(["install", "Game", "-y"]) == [
         "/bin/legendary", "-y", "install", "Game",
     ]
+
+
+@mark.parametrize("machine", ["aarch64", "arm64"])
+def test_ensure_legendary_selects_arm64(monkeypatch: MonkeyPatch, machine: str) -> None:
+    api = EGSAPI()
+    arm_asset = {"name": "legendary_linux_arm64"}
+    response = SimpleNamespace(
+        raise_for_status=lambda: None,
+        json=lambda: {
+            "assets": [{"name": "legendary_linux_x86_64"}, arm_asset],
+            "tag_name": "v1",
+        },
+    )
+    monkeypatch.setattr(api, "get_legendary_path", lambda: None)
+    monkeypatch.setattr("portprotonqt.egs_api.platform.machine", lambda: machine)
+    monkeypatch.setattr("portprotonqt.egs_api.requests.get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(api, "_download_legendary", lambda asset, tag: f'{asset["name"]}:{tag}')
+
+    assert api.ensure_legendary() == "legendary_linux_arm64:v1"
 
 
 def test_update_legendary_skips_matching_release(tmp_path: Path, monkeypatch) -> None:
