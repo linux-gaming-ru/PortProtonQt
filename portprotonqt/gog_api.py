@@ -124,7 +124,9 @@ class GOGAPI:
 
     def _get_latest_gogdl_release(self) -> tuple[dict, str]:
         """Return the matching asset and tag from the latest gogdl release."""
-        architecture = {"x86_64": "x86_64", "aarch64": "arm64"}.get(platform.machine())
+        architecture = {
+            "x86_64": "x86_64", "aarch64": "arm64", "arm64": "arm64"
+        }.get(platform.machine())
         if not architecture:
             raise OSError(f"Unsupported gogdl architecture: {platform.machine()}")
         response = requests.get(GOGDL_RELEASE_URL, timeout=15)
