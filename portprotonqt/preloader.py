@@ -8,7 +8,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 from portprotonqt.config import ui_config
-from portprotonqt.theme_manager import ThemeManager, load_theme
+from portprotonqt.theme_manager import ThemeManager, ThemeWrapper, load_theme
 
 PRELOADER_DEFAULT = {
     "style": "default",
@@ -301,11 +301,24 @@ class Preloader(QWidget):
 
         theme_manager = ThemeManager()
         theme = theme_manager.current_theme_module
+        theme_name = theme_manager.current_theme_name
         if theme is None:
+            theme_name = ui_config.get_theme()
             try:
-                theme = load_theme(ui_config.get_theme())
+                theme = load_theme(theme_name)
             except FileNotFoundError:
-                theme = load_theme("standart")
+                theme_name = "standart"
+                theme = load_theme(theme_name)
+
+        if isinstance(theme, ThemeWrapper) and theme_name not in (
+            "standart", "standart-light", "classic", "classic-light",
+        ):
+            override = self._parse_color_string(theme.get_theme_override("color_preloader"))
+            if override.isValid():
+                return override
+            accent = self._parse_color_string(getattr(theme, "color_accent", None))
+            if accent.isValid():
+                return accent
 
         for attr_name in ("color_preloader", "color_accent_blue", "color_accent"):
             if not hasattr(theme, attr_name):
