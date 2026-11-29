@@ -61,6 +61,19 @@ echo
 echo "Gitea:"
 echo "$GIT_RAW" | jq -r "$jq_format $jq_type"
 
+echo
+MIRRORCACHE_API="https://download.opensuse.org/rest/package"
+MIRRORCACHE_TIMEOUT=10
+if MIRRORCACHE_ID=$(curl -fsSL --max-time "$MIRRORCACHE_TIMEOUT" "${MIRRORCACHE_API}/portprotonqt" |
+    jq -er '.id | select(type == "number" and . > 0 and . == floor)') &&
+    MIRRORCACHE_COUNTS=$(curl -fsSL --max-time "$MIRRORCACHE_TIMEOUT" "${MIRRORCACHE_API}/${MIRRORCACHE_ID}/stat_download" |
+        jq -er '.data[0] | [.cnt_7d, .cnt_30d] | map(tostring) |
+            select(all(test("^[0-9]+$"))) | join(" / ")'); then
+    echo "openSUSE MirrorCache requests (7d / 30d): $MIRRORCACHE_COUNTS"
+else
+    echo "openSUSE MirrorCache requests (7d / 30d): n/a (API unavailable or invalid data)" >&2
+fi
+
 if [[ "${CI:-}" != "true" ]]; then
     echo
     echo "Local run: README update and commit skipped"
