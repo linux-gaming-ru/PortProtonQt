@@ -20,6 +20,33 @@ from portprotonqt.theme_manager import (
 )
 
 
+@pytest.mark.parametrize(
+    ("theme_name", "explicit_preloader", "expected"),
+    [("twilight", False, "#cda869"), ("twilight", True, "#ff00ff"),
+     ("classic", False, "#007aff")],
+)
+def test_preloader_prefers_theme_accent_over_inherited_blue(
+    monkeypatch: pytest.MonkeyPatch, theme_name: str, explicit_preloader: bool, expected: str,
+) -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from portprotonqt.preloader import Preloader
+
+    app = QApplication.instance() or QApplication([])
+    module = types.ModuleType(theme_name)
+    module.__dict__.update(color_accent="#cda869", _declared_theme_names=set())
+    if explicit_preloader:
+        module.__dict__.update(color_preloader="#ff00ff", _declared_theme_names={"color_preloader"})
+    theme = ThemeWrapper(module)
+    theme._default_theme = types.SimpleNamespace(color_preloader="#007aff", PRELOADER={})
+    manager = ThemeManager()
+    monkeypatch.setattr(manager, "current_theme_module", theme)
+    monkeypatch.setattr(manager, "current_theme_name", theme_name)
+
+    assert app is not None
+    assert Preloader()._color1.name() == expected
+
+
 def test_theme_wrapper_loads_screenshots_lazily(monkeypatch) -> None:
     loaded_themes = []
     monkeypatch.setattr(
