@@ -3,6 +3,7 @@ import sys
 import os
 import subprocess
 import shlex
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -227,10 +228,15 @@ def main():
     is_steam_compat = os.environ.get("STEAM_COMPAT") == "1"
     is_silent_launch = parsed_args.silent
 
+    if is_steam_compat:
+        setup_logger(parsed_args.debug_level)
+
     # Get the PortProton start command
     start_sh = get_portproton_start_command()
 
     if start_sh is None:
+        if is_steam_compat:
+            sys.exit(1)
         return
 
     if parsed_args.restore_prefix and not parsed_args.file_or_url:
@@ -239,14 +245,17 @@ def main():
 
     # Handle Steam compatibility mode - launch game directly without GUI.
     if is_steam_compat:
-        exe_path = parsed_args.file_or_url if parsed_args.file_or_url else None
-        can_launch_without_gui = bool(exe_path and is_launch_file(exe_path))
+        target = parsed_args.file_or_url
+        is_steam_uri = bool(
+            target and re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", target)
+            and not target.lower().startswith("file://")
+        )
 
-        if can_launch_without_gui and isinstance(exe_path, str):
-            exe_path = normalize_launch_path(exe_path)
+        if target and (is_steam_uri or is_launch_file(target)):
+            if not is_steam_uri:
+                target = normalize_launch_path(target)
             logger = get_logger(__name__)
-            setup_logger(parsed_args.debug_level)
-            logger.info("Running in Steam compatibility mode, launching: %s", exe_path)
+            logger.info("Running in Steam compatibility mode, launching: %s", target)
             logger.info("Steam compatibility launch arguments: %s", parsed_args.launch_args)
 
             # Launch game via PortProton without GUI
@@ -258,13 +267,13 @@ def main():
                 env_vars["STEAM_RUNTIME_LIBRARY_PATH"] = os.pathsep.join(
                     path for path in [runtime_path, *steam_runtime_paths] if path
                 )
-            cmd = start_sh + [exe_path] + parsed_args.launch_args
+            cmd = start_sh + [target] + parsed_args.launch_args
             try:
-                subprocess.run(cmd, env=env_vars)
-            except Exception as e:
+                result = subprocess.run(cmd, env=env_vars)
+            except OSError as e:
                 logger.error("Failed to launch game in Steam compatibility mode: %s", e)
                 sys.exit(1)
-            sys.exit(0)
+            sys.exit(result.returncode)
         else:
             # No launch file provided, fall back to GUI mode
             is_steam_compat = False

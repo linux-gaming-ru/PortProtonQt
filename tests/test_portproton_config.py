@@ -26,11 +26,28 @@ def test_scripts_path_uses_xdg_data_dirs(
     scripts_dir.mkdir(parents=True)
     (scripts_dir / "start.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("portprotonqt.config.portproton.__file__", str(tmp_path / "lib/config/portproton.py"))
     monkeypatch.setenv("XDG_DATA_DIRS", str(data_dir))
     monkeypatch.delenv("APPDIR", raising=False)
     monkeypatch.delenv("SHARUN_DIR", raising=False)
 
     assert get_portproton_scripts_path() == str(scripts_dir)
+
+
+def test_repository_scripts_path_is_independent_of_working_directory(
+    tmp_path: Path, monkeypatch: MonkeyPatch,
+) -> None:
+    repository = tmp_path / "checkout"
+    scripts_dir = repository / "build-aux/share/portproton/scripts"
+    scripts_dir.mkdir(parents=True)
+    (scripts_dir / "start.sh").touch()
+    monkeypatch.setattr(
+        "portprotonqt.config.portproton.__file__", str(repository / "portprotonqt/config/portproton.py"),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert get_portproton_scripts_path() == str(scripts_dir)
+    assert Path.cwd() == tmp_path
 
 
 class TestExtractExecTargetPath:
@@ -277,7 +294,67 @@ def test_steam_uses_common_portwine_launch() -> None:
 
     assert "steamplay_launch ()" not in helper
     assert 'export PW_STEAMPLAY="1"' in start
-    assert '"${PROTON_RUNNER}" waitforexitandrun "${PW_EXE_FILE}" "$@"' in helper
+
+
+@mark.parametrize("mode", ["uri", "evaluator", "game", "sidecar"])
+def test_steam_launch_passes_target_and_workdir_to_proton(tmp_path: Path, mode: str) -> None:
+    scripts = Path("build-aux/share/portproton/scripts")
+    helper = (scripts / "functions_helper").read_text()
+    start = (scripts / "start.sh").read_text()
+    target = "vendor+launcher://launch/Some%20Game.exe?x=1&y=2"
+    argument = "--tag=two words"
+    verb = "run"
+    workdir = tmp_path
+    if mode != "uri":
+        exe_dir = tmp_path / "executables"
+        exe_dir.mkdir()
+        exe = exe_dir / ("iscriptevaluator.exe" if mode == "evaluator" else "game.exe")
+        exe.touch()
+        exe.with_suffix(".exe.ppdb").write_text('export PW_MANGOHUD="0"\n')
+        target = str(exe)
+        if mode == "evaluator":
+            argument = r"legacycompat\evaluatorscript_1222700.vdf"
+        else:
+            verb = "waitforexitandrun"
+            workdir = exe_dir
+
+    parse = start[start.index("unset PW_STEAMPLAY_URI"):start.index("# HOTFIX - ModernWarships")]
+    init = helper.split("start_portproton () {", 1)[1].split("    pw_check_and_download_plugins", 1)[0]
+    launch = helper.split("portwine_launch () {", 1)[1].split('    if [[ -n "${LAUNCH_URI}" ]]', 1)[0]
+    dispatch = start[start.rindex("    *)", 0, start.rindex("esac")):start.rindex("esac")]
+    steam_scripts = tmp_path / "steam_scripts"
+    steam_scripts.mkdir()
+    if mode != "sidecar":
+        (steam_scripts / "1222700.exe.ppdb").write_text('export PW_MANGOHUD="1"\n')
+    runner = tmp_path / "proton"
+    runner.write_text(
+        '#!/bin/bash\nprintf "%s\\n" "$PWD" "$WINEPREFIX" "${PW_MANGOHUD:-unset}" "$@"\nexit 37\n'
+    )
+    runner.chmod(0o755)
+    script = parse + '\ncd /\nstart_portproton () {' + init + '''
+}
+get_and_set_reg_file () { :; }
+stop_portproton () { exit 0; }
+PW_STEAMPLAY=1
+PW_LOG=1
+portwine_launch () {''' + launch + '''
+}
+case "$1" in
+''' + dispatch + "esac\n"
+
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", target, argument], cwd=tmp_path,
+        env={"PATH": os.defpath, "PROTON_RUNNER": str(runner), "SteamAppId": "1222700",
+             "STEAM_SCRIPTS": str(steam_scripts), "STEAM_COMPAT_DATA_PATH": str(tmp_path / "compatdata")},
+
+        capture_output=True, text=True, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "PORTPROTONQT_GAME_LAUNCH_STARTED", str(workdir), str(tmp_path / "compatdata/pfx"),
+        {"evaluator": "unset", "sidecar": "0"}.get(mode, "1"), verb, target, argument,
+    ]
 
 
 @mark.parametrize("ready", [False, True])

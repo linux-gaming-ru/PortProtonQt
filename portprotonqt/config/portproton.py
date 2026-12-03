@@ -174,7 +174,7 @@ def get_portproton_scripts_path() -> str | None:
     ]
 
     scripts_dirs = (
-        ("repository", Path.cwd() / "build-aux" / "share" / "portproton" / "scripts"),
+        ("repository", Path(__file__).resolve().parents[2] / "build-aux" / "share" / "portproton" / "scripts"),
         *[(source, prefix / "share" / "portproton" / "scripts") for source, prefix in prefixes],
         *xdg_scripts_dirs,
     )
