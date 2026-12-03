@@ -460,8 +460,12 @@ def add_steam_compat_tool(force_install: bool = False) -> bool:
 
     # Create portproton launch script
     portproton_script = compat_tools_dir / "portproton"
-    portproton_script.write_text('''#!/usr/bin/env bash
-
+    venv_launcher = Path(sys.prefix) / "bin" / "portprotonqt"
+    default_launcher = str(venv_launcher) if sys.prefix != sys.base_prefix and venv_launcher.is_file() else ""
+    portproton_script.write_text(
+        '#!/usr/bin/env bash\n'
+        f'ppqt_registered_launcher={shlex.quote(default_launcher)}\n'
+        '''
 # Remove Steam Runtime libraries
 unset LD_LIBRARY_PATH
 
@@ -477,24 +481,24 @@ esac
 launch_target="${launch_args[0]:-}"
 exe_name="$(basename "$launch_target")"
 
-# Ignore specific executables
-if [[ "$exe_name" == "iscriptevaluator.exe" ]] \\
-|| [[ "$exe_name" == "d3ddriverquery64.exe" ]]
-then
+# Ignore the driver query, but let Steam run its install script evaluator.
+if [[ "$exe_name" == "d3ddriverquery64.exe" ]]; then
     exit 0
 fi
 
 # Activate virtual environment if available
+ppqt_launcher="${PPQT_BIN_PATH:-}"
 if [[ -n "$PPQT_VENV_PATH" ]]; then
-    cd "$PPQT_VENV_PATH" || exit 1
-    source .venv/bin/activate || exit 1
+    source "$PPQT_VENV_PATH/.venv/bin/activate" || exit 1
+elif [[ -z "$ppqt_launcher" && -x "$ppqt_registered_launcher" ]]; then
+    ppqt_launcher="$ppqt_registered_launcher"
 fi
 
 if [[ "$UPDATE_CT_PPQT" != "1" ]]; then
     export UPDATE_CT_PPQT="1"
     full_command_line=("$(realpath "$0")" "$@")
-    if [[ -n "$PPQT_BIN_PATH" ]]; then
-        "$PPQT_BIN_PATH" --reinstall-steam-compat-tool
+    if [[ -n "$ppqt_launcher" ]]; then
+        "$ppqt_launcher" --reinstall-steam-compat-tool
     elif command -v flatpak >/dev/null 2>&1 && flatpak info ru.linux_gaming.PortProtonQt >/dev/null 2>&1; then
         flatpak run ru.linux_gaming.PortProtonQt --reinstall-steam-compat-tool
     else
@@ -504,9 +508,9 @@ if [[ "$UPDATE_CT_PPQT" != "1" ]]; then
     exit 0
 fi
 
-# Use AppImage if specified, then Flatpak if installed, otherwise use portprotonqt from PATH
-if [[ -n "$PPQT_BIN_PATH" ]]; then
-    "$PPQT_BIN_PATH" --debug-level INFO -- "${launch_args[@]}"
+# Use an explicit or registered launcher before the Flatpak and PATH fallbacks.
+if [[ -n "$ppqt_launcher" ]]; then
+    "$ppqt_launcher" --debug-level INFO -- "${launch_args[@]}"
 elif command -v flatpak >/dev/null 2>&1 && flatpak info ru.linux_gaming.PortProtonQt >/dev/null 2>&1; then
     flatpak run ru.linux_gaming.PortProtonQt --debug-level INFO -- "${launch_args[@]}"
 else

@@ -125,7 +125,13 @@ if [[ "${1:-}" == file://* ]] ; then
     set -- "${pw_file_path}" "${@:2}"
 fi
 
-if [[ "${1,,}" =~ \.ppack$ ]] ; then
+unset PW_STEAMPLAY_URI PW_STEAMPLAY_WORKDIR
+if [[ -n "${STEAM_COMPAT_DATA_PATH:-}" && "${1,,}" != file://* ]] \
+&& [[ "$1" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]] ; then
+    PW_STEAMPLAY_URI="$1"
+    PW_STEAMPLAY_WORKDIR="$PWD"
+    PW_EXE_FILE=""
+elif [[ "${1,,}" =~ \.ppack$ ]] ; then
     export PW_NO_RESTART_PPDB="1"
     export PW_DISABLED_CREATE_DB="1"
     PW_EXE_FILE="$1"
@@ -149,6 +155,10 @@ elif [[ "$1" == "--epic-wrapper" && "${2,,}" =~ \.exe$ ]] ; then
     PW_EXE_FILE="$(realpath -s "$2")"
 fi
 export PW_EXE_FILE
+
+if [[ -n "${STEAM_COMPAT_DATA_PATH:-}" && "${PW_EXE_FILE##*/}" == iscriptevaluator.exe ]] ; then
+    PW_STEAMPLAY_WORKDIR="$PWD"
+fi
 
 # HOTFIX - ModernWarships
 if echo "$PW_EXE_FILE" | grep ModernWarships &>/dev/null \
@@ -606,16 +616,14 @@ Usage examples:
         stop_portproton
         ;;
     *)
-        if [[ -f "$PW_EXE_FILE" ]] ; then
-            if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
-                portwine_launch "${@:2}"
-            else
-                portwine_launch
-            fi
-            stop_portproton
+        if [[ "${PW_STEAMPLAY:-}" == "1" ]] && [[ -n "${PW_STEAMPLAY_URI:-}" || -f "$PW_EXE_FILE" ]] ; then
+            portwine_launch "${@:2}"
+        elif [[ -f "$PW_EXE_FILE" ]] ; then
+            portwine_launch
         else
             fatal "File not found: $PW_EXE_FILE"
         fi
+        stop_portproton
         ;;
 esac
 

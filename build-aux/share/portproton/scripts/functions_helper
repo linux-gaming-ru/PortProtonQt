@@ -2774,14 +2774,19 @@ pw_enable_gamemode_basic () {
 
 start_portproton () {
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
-        PATH_TO_GAME="$(dirname "$(realpath "${PW_EXE_FILE}")")"
-        export PATH_TO_GAME
-        export PORTWINE_DB_FILE="${PW_EXE_FILE}.ppdb"
-        if [[ "${SteamAppId:-}" =~ ^[0-9]+$ ]] \
+        if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
+            PATH_TO_GAME="$PW_STEAMPLAY_WORKDIR"
+            unset PORTWINE_DB_FILE
+        else
+            PATH_TO_GAME="$(dirname "$(realpath "${PW_EXE_FILE}")")"
+            export PORTWINE_DB_FILE="${PW_EXE_FILE}.ppdb"
+        fi
+        if [[ "${PW_EXE_FILE##*/}" != iscriptevaluator.exe && "${SteamAppId:-}" =~ ^[0-9]+$ ]] \
         && [[ -f "${STEAM_SCRIPTS}/${SteamAppId}.exe.ppdb" ]] ; then
             export PORTWINE_DB_FILE="${STEAM_SCRIPTS}/${SteamAppId}.exe.ppdb"
         fi
         [[ -f "${PORTWINE_DB_FILE:-}" ]] && source "${PORTWINE_DB_FILE}"
+        export PATH_TO_GAME
         unset PW_PREFIX_NAME
         export WINEPREFIX="${STEAM_COMPAT_DATA_PATH}/pfx"
     fi
@@ -4346,7 +4351,10 @@ portwine_launch () {
     fi
 
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
-        local steamplay_ld_library_path
+        local steamplay_ld_library_path steamplay_verb=waitforexitandrun
+        if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
+            steamplay_verb=run
+        fi
         cd "${PATH_TO_GAME}" || fatal "${PATH_TO_GAME} not found"
         steamplay_ld_library_path="${LD_LIBRARY_PATH}:${STEAM_RUNTIME_LIBRARY_PATH}:${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
         ${PW_RUN_GAMESCOPE} \
@@ -4360,7 +4368,7 @@ portwine_launch () {
         ${PW_GAMEMODERUN_SLR} \
         ${PW_INHIBIT_SLR} \
         ${PW_TASKSET_SLR} \
-        "${PROTON_RUNNER}" waitforexitandrun "${PW_EXE_FILE}" "$@"
+        "${PROTON_RUNNER}" "$steamplay_verb" "${PW_STEAMPLAY_URI:-$PW_EXE_FILE}" "$@"
         return $?
     fi
 

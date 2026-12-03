@@ -78,6 +78,82 @@ def silent_startup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNam
                            window=window, exe=exe)
 
 
+@pytest.mark.parametrize("target", ["steam2ea://launchgame/1222700?platform=steam&theme=awo",
+                                    "vendor+launcher://launch/Some%20Game.exe"])
+def test_steam_launcher_uri_passes_to_start_script(
+    silent_startup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, target: str,
+) -> None:
+    app = silent_startup.app
+    monkeypatch.setenv("STEAM_COMPAT", "1")
+    monkeypatch.setattr(sys, "argv", ["portprotonqt", "--", target, "--tag", "two words"])
+    monkeypatch.setattr("portprotonqt.steam_api.get_steam_runtime_library_paths", lambda: [])
+    run = MagicMock(return_value=SimpleNamespace(returncode=37))
+    monkeypatch.setattr(app.subprocess, "run", run)
+
+    with pytest.raises(SystemExit) as result:
+        app.main()
+
+    assert result.value.code == 37
+    assert run.call_args.args == (["start.sh", target, "--tag", "two words"],)
+    silent_startup.qt_app.exec.assert_not_called()
+
+
+def test_steam_launch_fails_when_start_script_is_missing(
+    silent_startup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = silent_startup.app
+    monkeypatch.setenv("STEAM_COMPAT", "1")
+    monkeypatch.setattr(sys, "argv", ["portprotonqt", "--", "vendor://launch/game"])
+    monkeypatch.setattr(app, "get_portproton_start_command", lambda: None)
+
+    with pytest.raises(SystemExit) as result:
+        app.main()
+
+    assert result.value.code == 1
+    silent_startup.qt_app.exec.assert_not_called()
+
+
+@pytest.mark.parametrize("explicit_launcher", [False, True])
+def test_steam_wrapper_forwards_install_script_evaluator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit_launcher: bool,
+) -> None:
+    from portprotonqt.cli import add_steam_compat_tool
+
+    monkeypatch.setattr("portprotonqt.cli.get_steam_home", lambda: tmp_path)
+    venv = tmp_path / "test's venv"
+    launcher = venv / "bin/portprotonqt"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        '#!/bin/bash\nif [[ "$1" == --reinstall-steam-compat-tool ]]; then\n'
+        '    printf "reinstalled\\n"\n    exit 0\nfi\nprintf "%s\\n" "$PWD" "$@"\nexit 37\n'
+    )
+    launcher.chmod(0o755)
+    monkeypatch.setattr(sys, "prefix", str(venv))
+    assert add_steam_compat_tool(force_install=True)
+    wrapper = tmp_path / "compatibilitytools.d/PortProtonQt/portproton"
+    activate = tmp_path / ".venv/bin/activate"
+    activate.parent.mkdir(parents=True)
+    activate.write_text(":\n")
+    working_dir = tmp_path / "Steam Client"
+    working_dir.mkdir()
+    evaluator = working_dir / "iscriptevaluator.exe"
+    evaluator.touch()
+    vdf = "legacycompat\\evaluatorscript_1222700.vdf"
+
+    env = {"PATH": os.defpath}
+    if explicit_launcher:
+        env.update(PPQT_VENV_PATH=str(tmp_path), PPQT_BIN_PATH=str(launcher))
+    result = subprocess.run(
+        [str(wrapper), "run", str(evaluator), vdf], cwd=working_dir,
+        env=env, capture_output=True, text=True, check=False,
+    )
+
+    assert result.returncode == 37, result.stderr
+    assert result.stdout.splitlines() == [
+        "reinstalled", str(working_dir), "--debug-level", "INFO", "--", str(evaluator), vdf,
+    ]
+
+
 def test_steam_wrapper_does_not_copy_ppdb_next_to_game(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
