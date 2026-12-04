@@ -52,6 +52,12 @@ QFrame#systemKeyboard {{
 QWidget#systemKeyboardContainer {{
     background: {color_transparent};
 }}
+QLabel#systemKeyboardResizeGrip,
+QLabel#systemKeyboardSaveStatus {{
+    color: {color_text};
+    font-size: {font_size_normal};
+    background: {color_transparent};
+}}
 QFrame#systemKeyboard QPushButton {{
     min-width: 0;
     min-height: 0;

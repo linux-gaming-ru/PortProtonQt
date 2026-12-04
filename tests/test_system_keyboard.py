@@ -1,6 +1,7 @@
 """System keyboard input, focus-independent routing and native lifecycle."""
 
 from collections.abc import Generator
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 from typing import Any, cast
@@ -33,7 +34,11 @@ def application() -> QApplication:
 
 
 @pytest.fixture
-def keyboard_window(monkeypatch: pytest.MonkeyPatch, application: QApplication) -> Generator[SystemKeyboardWindow]:
+def keyboard_window(
+    monkeypatch: pytest.MonkeyPatch, application: QApplication, tmp_path: Path,
+) -> Generator[SystemKeyboardWindow]:
+    config_type = system_window.SystemKeyboardConfig
+    monkeypatch.setattr(system_window, 'SystemKeyboardConfig', lambda: config_type(tmp_path / 'PortProtonQt.conf'))
     theme = load_theme('standart')
     monkeypatch.setattr(system_window.ThemeManager, 'apply_theme', lambda self, name: theme)
     monkeypatch.setattr(system_window, 'report', MagicMock())
@@ -186,7 +191,126 @@ def test_compact_rows_align_without_overlapping(
         assert not any(rectangle.intersects(other) for other in rectangles[index + 1:])
     assert abs(keyboard.buttons['⬆'].width() - keyboard.buttons['RShift'].width()) <= 1
     assert keyboard.buttons['Space'].width() > keyboard.buttons['Enter'].width()
+    assert keyboard.buttons['🌐'].geometry().right() < keyboard.buttons['💾'].geometry().left()
     assert keyboard.buttons['▲'].height() + keyboard.buttons['▼'].height() + keyboard.spacing == keyboard.button_height
+
+
+@pytest.mark.parametrize('layer_shell', [False, True])
+@pytest.mark.parametrize('delta', [QPoint(-60, -48), QPoint(-2000, -1000)])
+def test_resize_grip_drag_preserves_keys_and_size(
+    keyboard_window: SystemKeyboardWindow, application: QApplication, layer_shell: bool, delta: QPoint,
+) -> None:
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtTest import QTest
+
+    window = keyboard_window
+    window.layer_shell = layer_shell
+    area = window.screen().availableGeometry()
+    if layer_shell:
+        window.resize(area.size())
+    window.ready = True
+    window.show_keyboard()
+    application.processEvents()
+    keyboard = window.keyboard
+    grip = keyboard.resize_grip
+    size = keyboard.size()
+    key = keyboard.buttons['q']
+    key_height = key.height()
+    center = grip.rect().center()
+    if layer_shell:
+        native: Any = system_window.WaylandWindow.__new__(system_window.WaylandWindow)
+        native.window = window
+        native.pressed_widget = None
+        native.position = QPointF(grip.mapTo(window, center))
+        native._mouse_event(QEvent.Type.MouseButtonPress)
+        native.position += QPointF(delta)
+        native._mouse_event(QEvent.Type.MouseMove)
+        native._mouse_event(QEvent.Type.MouseButtonRelease)
+    else:
+        QTest.mousePress(grip, Qt.MouseButton.LeftButton, pos=center)
+        QTest.mouseMove(grip, center + delta)
+        QTest.mouseRelease(grip, Qt.MouseButton.LeftButton, pos=center)
+
+    metrics = window.theme.SYSTEM_KEYBOARD
+    assert metrics['minimum_width'] <= keyboard.width() < size.width()
+    assert metrics['minimum_height'] <= keyboard.height() < size.height()
+    assert abs(keyboard.height() - round(keyboard.width() * size.height() / size.width())) <= 1
+    assert keyboard.buttons['q'] is key and key.height() < key_height
+    assert keyboard.drag_origin is None
+    resized = keyboard.size()
+    window.hide_keyboard()
+    window.show_keyboard()
+    assert keyboard.size() == resized
+
+
+@pytest.mark.parametrize('layer_shell', [False, True])
+def test_save_keyboard_geometry_restores_it_in_new_window(
+    keyboard_window: SystemKeyboardWindow, application: QApplication, layer_shell: bool, tmp_path: Path,
+) -> None:
+    from PySide6.QtCore import QEvent, QPointF, QRect
+    from PySide6.QtTest import QTest
+
+    window = keyboard_window
+    window.layer_shell = layer_shell
+    area = window.screen().availableGeometry()
+    geometry = QRect(30, 40, 620, 220)
+    if layer_shell:
+        window.resize(area.size())
+    window.ready = True
+    window.show_keyboard()
+    keyboard = window.keyboard
+    keyboard.setFixedSize(geometry.size())
+    if layer_shell:
+        keyboard.move(geometry.topLeft())
+    else:
+        window.setGeometry(geometry.translated(area.topLeft()))
+    keyboard._apply_responsive_metrics()
+    config_file = tmp_path / 'PortProtonQt.conf'
+    config_file.write_text('[MainWindow]\nwidth = 800\n', encoding='utf-8')
+    button = keyboard.buttons['💾']
+    application.processEvents()
+    if layer_shell:
+        native: Any = system_window.WaylandWindow.__new__(system_window.WaylandWindow)
+        native.window = window
+        native.pressed_widget = None
+        native.position = QPointF(button.mapTo(window, button.rect().center()))
+        native._mouse_event(QEvent.Type.MouseButtonPress)
+        native._mouse_event(QEvent.Type.MouseButtonRelease)
+    else:
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    window.shutdown()
+    application.processEvents()
+    assert keyboard.save_status.isVisible() and keyboard.save_status_timer.isActive()
+    assert keyboard.save_status.geometry().right() < keyboard.resize_grip.geometry().left()
+    assert '[MainWindow]\nwidth = 800' in config_file.read_text(encoding='utf-8')
+
+    restored = SystemKeyboardWindow(layer_shell=layer_shell)
+    try:
+        if layer_shell:
+            restored.resize(area.size())
+        restored.ready = True
+        restored.show_keyboard()
+        actual = restored.keyboard.geometry() if layer_shell else restored.geometry().translated(-area.topLeft())
+        assert actual == geometry
+    finally:
+        restored.shutdown()
+        restored.hide()
+
+
+def test_failed_geometry_write_does_not_show_saved_status(
+    keyboard_window: SystemKeyboardWindow, application: QApplication, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    window = keyboard_window
+    window.ready = True
+    window.show_keyboard()
+    write = MagicMock(side_effect=OSError('Cannot write configuration'))
+    monkeypatch.setattr(window.geometry_config, 'set_geometry', write)
+    window.keyboard.buttons['💾'].click()
+    window.shutdown()
+    application.processEvents()
+    write.assert_called_once()
+    assert window.saved_geometry is None
+    assert window.keyboard.save_status.isHidden()
 
 
 def test_panel_sends_physical_keys_without_editing_target(keyboard_window: SystemKeyboardWindow) -> None:
