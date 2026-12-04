@@ -581,6 +581,7 @@ class MainWindow(
         self.keyboard = VirtualKeyboard(self, self.theme)
         from portprotonqt.system_keyboard import SystemKeyboard
         self.system_keyboard = SystemKeyboard(self)
+        QTimer.singleShot(0, self.system_keyboard, self.system_keyboard.start)
 
         self.detail_animations = DetailPageAnimations(self, self.theme)
         self._animations = {}

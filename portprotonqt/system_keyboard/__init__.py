@@ -37,23 +37,34 @@ class SystemKeyboard(QObject):
     def isVisible(self) -> bool:
         return self.visible
 
-    def toggle(self) -> None:
-        if self.visible:
-            self.hide()
-            return
-        self.visible = True
-        if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.send('show')
+    def start(self) -> None:
+        if self.closing or self.process.state() != QProcess.ProcessState.NotRunning:
             return
         self.output.clear()
         self.process.start(sys.executable, ['-m', 'portprotonqt.system_keyboard'])
 
+    def toggle(self) -> None:
+        if self.closing:
+            return
+        if self.visible:
+            self.hide()
+            return
+        self.visible = True
+        if self.process.state() == QProcess.ProcessState.Running:
+            self.send('show')
+        else:
+            self.start()
+
     def _started(self) -> None:
+        if self.closing:
+            self.send('quit')
+            return
         self.send('theme', ui_config.get_theme())
         manager = getattr(self.owner, 'input_manager', None)
         connected = getattr(manager, 'gamepad', None) is not None
         self.send('gamepad', manager.gamepad_type.value if manager is not None and connected else None)
-        self.send('show' if self.visible else 'hide')
+        if self.visible:
+            self.send('show')
 
     def send(self, action: str, value: object = None) -> None:
         if self.process.state() == QProcess.ProcessState.Running:

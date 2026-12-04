@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from evdev import ecodes
-from PySide6.QtCore import QObject, QPoint, Qt
+from PySide6.QtCore import QObject, QPoint, QProcess, Qt
 from PySide6.QtGui import QImage, QRegion
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
@@ -84,6 +84,53 @@ def test_builtin_emoji_panel(keyboard_window: SystemKeyboardWindow) -> None:
     cast(MagicMock, system_window.report).assert_called_once_with('emoji', '❤️')
     assert not keyboard.emoji_open
     assert keyboard.selected_button is keyboard.buttons['🙂']
+
+
+@pytest.mark.parametrize('toggle_before_started', [False, True])
+def test_prestarted_keyboard_waits_for_toggle(
+    application: QApplication, monkeypatch: pytest.MonkeyPatch, toggle_before_started: bool,
+) -> None:
+    owner = QWidget()
+    controller = SystemKeyboard(owner)
+    state = QProcess.ProcessState.NotRunning
+    start = MagicMock()
+    send = MagicMock()
+    monkeypatch.setattr(controller.process, 'state', lambda: state)
+    monkeypatch.setattr(controller.process, 'start', start)
+    monkeypatch.setattr(controller, 'send', send)
+
+    controller.start()
+    assert not controller.isVisible()
+    state = QProcess.ProcessState.Starting
+    if toggle_before_started:
+        controller.toggle()
+    send.assert_not_called()
+    state = QProcess.ProcessState.Running
+    controller._started()
+    if not toggle_before_started:
+        assert not controller.isVisible()
+        assert all(call.args[0] != 'show' for call in send.call_args_list)
+        controller.toggle()
+
+    assert controller.isVisible()
+    assert [call.args[0] for call in send.call_args_list] == ['theme', 'gamepad', 'show']
+    start.assert_called_once()
+
+
+def test_shutdown_prevents_deferred_keyboard_start(
+    application: QApplication, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = QWidget()
+    controller = SystemKeyboard(owner)
+    start = MagicMock()
+    monkeypatch.setattr(controller.process, 'start', start)
+
+    controller.shutdown()
+    controller.start()
+    controller.toggle()
+
+    start.assert_not_called()
+    assert not controller.isVisible()
 
 
 def test_emoji_response_copies_to_clipboard(application: QApplication, monkeypatch: pytest.MonkeyPatch) -> None:
