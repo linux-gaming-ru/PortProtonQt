@@ -11,13 +11,17 @@ from typing import Any, cast
 
 import orjson
 from evdev import ecodes
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QSocketNotifier, Qt, QTimer
+from PySide6.QtCore import (
+    QEvent, QObject, QPoint, QPointF, QRect, QSize, QSocketNotifier, Qt, QThreadPool, QTimer, Signal, Slot,
+)
 from PySide6.QtGui import QCloseEvent, QIcon, QMouseEvent, QImage, QRegion
 from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QSizePolicy, QWidget
 from shiboken6 import isValid
 
 from portprotonqt.config import gamepad_config, ui_config
+from portprotonqt.config.window import SystemKeyboardConfig
 from portprotonqt.input_manager.constants import GamepadType
+from portprotonqt.localization import _
 from portprotonqt.keyboard_layouts import keyboard_layouts
 from portprotonqt.logger import get_logger
 from portprotonqt.tabs.control_hints import MainWindowControlHintsMixin
@@ -44,16 +48,36 @@ class SystemKeyboardPanel(VirtualKeyboard):
         self.modifiers: set[int] = set()
         self.layout_name = 'System'
         self.drag_origin: QPoint | None = None
+        self.resize_origin: QRect | None = None
         self.emoji_open = False
         super().__init__(owner, theme)
         self.set_slide_animation_enabled(False)
         self.setObjectName('systemKeyboard')
         self.keyboard_container.setObjectName('systemKeyboardContainer')
+        self.resize_grip = QLabel('⤢', self)
+        self.resize_grip.setObjectName('systemKeyboardResizeGrip')
+        self.resize_grip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.resize_grip.setCursor(Qt.CursorShape.SizeBDiagCursor)
+        self.save_status = QLabel(_('Saved'), self)
+        self.save_status.setObjectName('systemKeyboardSaveStatus')
+        self.save_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.save_status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.save_status.hide()
+        self.save_status_timer = QTimer(self)
+        self.save_status_timer.setSingleShot(True)
+        self.save_status_timer.timeout.connect(partial(self._set_save_status_visible, False))
         self.refresh_theme(theme)
 
     def refresh_theme(self, theme: Any) -> None:
         super().refresh_theme(theme)
         self.setStyleSheet(theme.VIRTUAL_KEYBOARD_STYLE + theme.SYSTEM_KEYBOARD_BACKGROUND_STYLE)
+
+    def _set_save_status_visible(self, visible: bool) -> None:
+        self.save_status.setVisible(visible)
+        if visible:
+            self.save_status_timer.start(self.theme.SYSTEM_KEYBOARD['save_status_duration_ms'])
+        if self.owner.native_layer is not None:
+            self.owner.native_layer.dirty = True
 
     def set_gamepad_icon(self, button: QPushButton, icon_type: str, gtype: Any = '') -> None:
         if self.owner.input_manager.gamepad:
@@ -80,20 +104,30 @@ class SystemKeyboardPanel(VirtualKeyboard):
     def _apply_responsive_metrics(self) -> None:
         metrics = self.theme.SYSTEM_KEYBOARD
         self.num_cols = metrics['columns']
-        self.button_height = metrics['key_height']
         self.spacing = metrics['spacing']
         margin = metrics['margin']
+        grip = metrics['resize_grip_size']
+        warning = metrics['warning_height'] if self.owner.warning_message else 0
+        size = self.size() if hasattr(self, 'resize_grip') else QSize(metrics['width'], metrics['height'])
+        rows = len(metrics['rows'])
+        extra_height = size.height() - warning - metrics['height'] - grip
+        self.button_height = max(1, metrics['key_height'] + extra_height // rows)
         self.keyboard_layout.setSpacing(self.spacing)
-        self.keyboard_layout.setContentsMargins(margin, margin, margin, margin)
-        width = min(self.owner.width(), metrics['width'])
-        height = metrics['height'] + (metrics['warning_height'] if self.owner.warning_message else 0)
-        if hasattr(self, 'keyboard_container'):
-            self.keyboard_container.setFixedSize(width, height)
+        self.keyboard_layout.setContentsMargins(margin, margin + grip, margin, margin)
+        if hasattr(self, 'resize_grip'):
+            self.keyboard_container.setFixedSize(size)
+            self.resize_grip.setGeometry(size.width() - grip - margin, margin, grip, grip)
+            self.save_status.setGeometry(margin, margin, max(0, self.resize_grip.x() - margin - self.spacing), grip)
         for column in range(self.num_cols):
             self.keyboard_layout.setColumnStretch(column, 1)
+        units = metrics['row_units']
+        for index in range(self.keyboard_layout.count()):
+            item = self.keyboard_layout.itemAt(index)
+            if item is not None and isinstance(button := item.widget(), QPushButton):
+                _, _, span, _ = cast(tuple[int, int, int, int], self.keyboard_layout.getItemPosition(index))
+                button.setFixedHeight(max(1, (self.button_height + self.spacing) * span // units - self.spacing))
 
     def update_keyboard(self) -> None:
-        self._apply_responsive_metrics()
         selected = next((key for key, button in self.buttons.items() if button is self.selected_button), None)
         self.selected_button = None
         while self.keyboard_layout.count():
@@ -125,16 +159,14 @@ class SystemKeyboardPanel(VirtualKeyboard):
             warning.setStyleSheet(self.theme.SETTINGS_TITLE_STYLE)
             warning.setWordWrap(True)
             self.keyboard_layout.addWidget(warning, len(self.theme.SYSTEM_KEYBOARD['rows']) * units,
-                                           0, units, self.num_cols)
+                                           0, units, self.theme.SYSTEM_KEYBOARD['columns'])
+        self._apply_responsive_metrics()
 
     def _add_key(self, key: str, position: tuple[int, int, int, int]) -> None:
         button = QPushButton('⬆' if key == 'RShift' else key)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         button.setMinimumWidth(self.theme.SYSTEM_KEYBOARD['minimum_key_width'])
-        units = self.theme.SYSTEM_KEYBOARD['row_units']
-        height = (self.button_height + self.spacing) * position[2] // units - self.spacing
-        button.setFixedHeight(height)
         code = self.keycodes.get(key)
         if code is not None and code in LATCH_KEYS:
             button.setCheckable(True)
@@ -146,6 +178,9 @@ class SystemKeyboardPanel(VirtualKeyboard):
             button.setProperty('sound_event', False)
             button.pressed.connect(self.on_backspace_pressed)
             button.released.connect(self.stop_backspace_repeat)
+        elif key == '💾':
+            button.setAccessibleName(_('Save'))
+            button.clicked.connect(self.owner._save_geometry)
         elif key in {'🌐', 'Hide'}:
             button.clicked.connect(self.on_lang_click if key == '🌐' else self.hide)
         else:
@@ -253,6 +288,8 @@ class SystemKeyboardPanel(VirtualKeyboard):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.drag_origin = event.globalPosition().toPoint()
+            if self.resize_grip.geometry().contains(event.position().toPoint()):
+                self.resize_origin = self.geometry() if self.owner.layer_shell else self.owner.geometry()
             event.accept()
             return
         super().mousePressEvent(event)
@@ -261,6 +298,10 @@ class SystemKeyboardPanel(VirtualKeyboard):
         if self.drag_origin is not None:
             position = event.globalPosition().toPoint()
             delta = position - self.drag_origin
+            if self.resize_origin is not None:
+                self.owner._resize_keyboard(self.resize_origin, delta)
+                event.accept()
+                return
             self.drag_origin = position
             if self.owner.layer_shell:
                 position = self.pos() + delta
@@ -273,11 +314,14 @@ class SystemKeyboardPanel(VirtualKeyboard):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        self.drag_origin = None
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.drag_origin = self.resize_origin = None
         super().mouseReleaseEvent(event)
 
 
 class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
+    geometry_saved = Signal(QRect)
+
     def __init__(self, layer_shell: bool = False) -> None:
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
@@ -296,6 +340,13 @@ class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
         self.ready = False
         self.wanted_visible = False
         self.warning_message = ''
+        self.geometry_config = SystemKeyboardConfig()
+        saved = self.geometry_config.get_geometry()
+        self.saved_geometry = QRect(*saved) if saved is not None else None
+        self.geometry_pool = QThreadPool(self)
+        self.geometry_pool.setMaxThreadCount(1)
+        self.geometry_saved.connect(self._geometry_saved, Qt.ConnectionType.QueuedConnection)
+        self.preferred_size = self.saved_geometry.size() if self.saved_geometry is not None else None
         self.resize(self.theme.SYSTEM_KEYBOARD['width'], self.theme.SYSTEM_KEYBOARD['height'])
         self.keyboard = SystemKeyboardPanel(self, self.theme)
         self.worker.ready.connect(self._ready)
@@ -313,20 +364,81 @@ class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
         if screen is None:
             return
         metrics = self.theme.SYSTEM_KEYBOARD
-        area = screen.geometry() if self.layer_shell else screen.availableGeometry()
-        available_width = self.width() if self.layer_shell else area.width()
-        width, height = min(available_width, metrics['width']), metrics['height']
-        if self.warning_message:
-            height += metrics['warning_height']
+        area = self.rect() if self.layer_shell else screen.availableGeometry()
+        available = area.size()
+        size = self.preferred_size or QSize(metrics['width'], metrics['height'])
+        warning = metrics['warning_height'] if self.warning_message else 0
+        bounds = QSize(available.width(), max(0, available.height() - warning))
+        if self.preferred_size is not None and size != size.boundedTo(bounds):
+            size = size.scaled(bounds, Qt.AspectRatioMode.KeepAspectRatio)
+        width, height = min(available.width(), size.width()), min(available.height(), size.height() + warning)
+        free_width, free_height = available.width() - width, available.height() - height
+        position = QPoint(free_width // 2, free_height)
+        if self.saved_geometry is not None:
+            position = QPoint(max(0, min(self.saved_geometry.x(), free_width)),
+                              max(0, min(self.saved_geometry.y(), free_height)))
+        self.keyboard.setFixedSize(width, height)
         if self.layer_shell:
-            self.keyboard.setFixedSize(width, height)
-            self.keyboard.move((self.width() - width) // 2, max(0, self.height() - height))
+            self.keyboard.move(position)
         else:
-            self.resize(width, height)
-            self.move(area.x() + (area.width() - width) // 2, area.bottom() - height + 1)
-            self.keyboard.setFixedSize(width, height)
-            self.keyboard.move(0, 0)
+            self.setGeometry(QRect(area.topLeft() + position, QSize(width, height)))
         self.keyboard.update_keyboard()
+
+    def _save_geometry(self) -> None:
+        screen = self.screen()
+        if screen is None:
+            return
+        geometry = self.keyboard.geometry() if self.layer_shell else self.geometry()
+        if not self.layer_shell:
+            geometry.translate(-screen.availableGeometry().topLeft())
+        if self.warning_message:
+            geometry.setHeight(geometry.height() - self.theme.SYSTEM_KEYBOARD['warning_height'])
+        if not geometry.isValid():
+            return
+        self.preferred_size = geometry.size()
+        self.geometry_pool.start(partial(self._write_geometry, geometry))
+
+    def _write_geometry(self, geometry: QRect) -> None:
+        try:
+            self.geometry_config.set_geometry((geometry.x(), geometry.y(), geometry.width(), geometry.height()))
+        except OSError as error:
+            logger.warning('Could not save system keyboard geometry: %s', error)
+            return
+        self.geometry_saved.emit(geometry)
+
+    @Slot(QRect)
+    def _geometry_saved(self, geometry: QRect) -> None:
+        self.saved_geometry = geometry
+        if self.wanted_visible:
+            self.keyboard._set_save_status_visible(True)
+
+    def _resize_keyboard(self, origin: QRect, delta: QPoint) -> None:
+        screen = self.screen()
+        if screen is None:
+            return
+        area = self.rect() if self.layer_shell else screen.availableGeometry()
+        metrics = self.theme.SYSTEM_KEYBOARD
+        warning = metrics['warning_height'] if self.warning_message else 0
+        base_width, base_height = origin.width(), origin.height() - warning
+        if base_width <= 0 or base_height <= 0:
+            return
+        # Project the drag onto the resize diagonal to keep the keys in proportion.
+        scale = 1 + (delta.x() * base_width - delta.y() * base_height) / (base_width**2 + base_height**2)
+        minimum = max(metrics['minimum_width'] / base_width, metrics['minimum_height'] / base_height)
+        maximum = min((area.right() - origin.left() + 1) / base_width,
+                      (origin.bottom() - area.top() + 1 - warning) / base_height)
+        scale = min(max(scale, minimum), maximum)
+        width, height = round(base_width * scale), round(base_height * scale) + warning
+        if width <= 0 or height <= warning:
+            return
+        self.preferred_size = QSize(width, height - warning)
+        position = QPoint(origin.left(), origin.bottom() - height + 1)
+        if self.layer_shell:
+            self.keyboard.move(position)
+        else:
+            self.setGeometry(QRect(position, QSize(width, height)))
+        self.keyboard.setFixedSize(width, height)
+        self.keyboard._apply_responsive_metrics()
 
     def show_keyboard(self) -> None:
         self.wanted_visible = True
@@ -342,6 +454,7 @@ class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
 
     def hide_keyboard(self) -> None:
         self.wanted_visible = False
+        self.keyboard.drag_origin = self.keyboard.resize_origin = None
         self.worker.cancel_pending()
         self.keyboard.stop_backspace_repeat()
         self.keyboard._release_modifiers()
@@ -423,6 +536,7 @@ class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
     def shutdown(self) -> None:
         self.keyboard.stop_backspace_repeat()
         self.worker.stop()
+        self.geometry_pool.waitForDone()
         if self.native_layer is not None:
             self.native_layer.shutdown()
 
@@ -742,6 +856,7 @@ class WaylandWindow(QObject):
     def _touch_cancel(self) -> None:
         self.touch_id = None
         self.pressed_widget = None
+        self.window.keyboard.drag_origin = self.window.keyboard.resize_origin = None
         self.window.keyboard.stop_backspace_repeat()
 
     def _mouse_event(self, kind: QEvent.Type) -> None:

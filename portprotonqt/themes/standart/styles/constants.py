@@ -316,6 +316,10 @@ virtual_keyboard_animation_type = "slide"
 SYSTEM_KEYBOARD = {
     "width": 1000,
     "height": 270,
+    "minimum_width": 600,
+    "minimum_height": 190,
+    "resize_grip_size": 20,
+    "save_status_duration_ms": 2000,
     "minimum_key_width": 18,
     "warning_height": 36,
     "key_height": 40,
@@ -334,8 +338,8 @@ SYSTEM_KEYBOARD = {
          ("k", 2), ("l", 2), (";", 2), ("'", 2), ("Enter", 4)),
         (("⬆", 4), ("<", 2), ("z", 2), ("x", 2), ("c", 2), ("v", 2), ("b", 2), ("n", 2),
          ("m", 2), (",", 2), (".", 2), ("/", 2), ("RShift", 4)),
-        (("Ctrl", 2), ("Super", 2), ("Alt", 2), ("Space", 8), ("🙂", 2), ("🌐", 2), ("AltGr", 2),
-         ("RCtrl", 2), ("◄", 2), ("▲▼", 2), ("►", 2), ("Hide", 2)),
+        (("Ctrl", 2), ("Super", 2), ("Alt", 2), ("Space", 6), ("🙂", 2), ("🌐", 2), ("💾", 2),
+         ("AltGr", 2), ("RCtrl", 2), ("◄", 2), ("▲▼", 2), ("►", 2), ("Hide", 2)),
     ),
     "emoji_rows": (
         (("😀", 3), ("😃", 3), ("😄", 3), ("😁", 3), ("😆", 3), ("😅", 3), ("😂", 3), ("🤣", 3), ("🙂", 3), ("🙃", 3)),
