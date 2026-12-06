@@ -347,6 +347,9 @@ msgstr "Pegar"
 msgid "Select All"
 msgstr "Seleccionar todo"
 
+msgid "Press a button to choose"
+msgstr ""
+
 msgid "Supported"
 msgstr "Compatible"
 
@@ -553,6 +556,9 @@ msgid "Enable OptiScaler (replacement upscaler / frame generator)"
 msgstr ""
 "Activar OptiScaler (escalador de resolución / sustitutivo para el generador "
 "de fotogramas)"
+
+msgid "Enable ReShade post-processing"
+msgstr ""
 
 msgid "Enable Lossless Scaling frame generation (experimental)"
 msgstr ""
@@ -865,6 +871,27 @@ msgstr "min"
 msgid "sec."
 msgstr "s"
 
+msgid "File Explorer"
+msgstr "Explorador de archivos"
+
+msgid "Task Manager"
+msgstr ""
+
+msgid "Wine Configuration"
+msgstr "Configuración de Wine"
+
+msgid "Registry Editor"
+msgstr "Editor del registro"
+
+msgid "Command Prompt"
+msgstr "Símbolo del sistema"
+
+msgid "Uninstaller"
+msgstr "Desinstalador"
+
+msgid "Failed to start process."
+msgstr "Error al iniciar el proceso."
+
 msgid "Pause Game"
 msgstr "Pausar el juego"
 
@@ -1106,9 +1133,6 @@ msgstr "Buscar"
 
 msgid "Clear All"
 msgstr "Limpiar todo"
-
-msgid "File Explorer"
-msgstr "Explorador de archivos"
 
 msgid "Select"
 msgstr "Seleccionar"
@@ -1650,6 +1674,17 @@ msgstr "Tamaño"
 msgid "Font"
 msgstr ""
 
+#, fuzzy
+msgid "Toggle overlay"
+msgstr "Alternar"
+
+msgid "Cycle overlay position"
+msgstr ""
+
+#, fuzzy
+msgid "Cycle FPS limit"
+msgstr "Límite de núcleos de la CPU"
+
 msgid "Top-left"
 msgstr ""
 
@@ -1956,6 +1991,12 @@ msgstr ""
 msgid "VRAM usage"
 msgstr ""
 
+msgid "Preview"
+msgstr ""
+
+msgid "Failed to run preview."
+msgstr ""
+
 msgid "Layout and limiter"
 msgstr ""
 
@@ -1983,9 +2024,6 @@ msgstr ""
 msgid "Write system config"
 msgstr ""
 
-msgid "Preview"
-msgstr ""
-
 msgid "MangoHud switches"
 msgstr ""
 
@@ -1995,6 +2033,9 @@ msgstr ""
 msgid ""
 "Select one or more FPS presets. The values are saved into FPS_LIMIT and "
 "MangoHud will also show the active FPS limit."
+msgstr ""
+
+msgid "Hotkeys"
 msgstr ""
 
 msgid "Additional comma-separated MangoHud options not covered by the GUI."
@@ -2018,7 +2059,25 @@ msgstr ""
 msgid "Failed to write system MangoHud config."
 msgstr ""
 
-msgid "Failed to run preview."
+msgid "Screenshots"
+msgstr ""
+
+msgid "Screenshot key"
+msgstr ""
+
+msgid "Overlay key"
+msgstr ""
+
+#, fuzzy
+msgid "None"
+msgstr "ninguna"
+
+#, fuzzy
+msgid "RenoDX catalog unavailable"
+msgstr "Actualización disponible"
+
+#, python-brace-format
+msgid "Toggle key: {0}"
 msgstr ""
 
 msgid "Shaders"
@@ -2029,13 +2088,6 @@ msgstr ""
 
 #, python-brace-format
 msgid "Sharpness: {0}"
-msgstr ""
-
-msgid "Press a button to choose"
-msgstr ""
-
-#, python-brace-format
-msgid "Toggle key: {0}"
 msgstr ""
 
 msgid "Prefix Manager"
@@ -2061,6 +2113,13 @@ msgstr ""
 
 msgid "Launched"
 msgstr ""
+
+msgid "Saved"
+msgstr ""
+
+#, fuzzy
+msgid "Save"
+msgstr "Registro guardado"
 
 msgid "Bluetooth PIN code"
 msgstr ""
@@ -2094,9 +2153,6 @@ msgid "Disconnected"
 msgstr ""
 
 msgid "Protected"
-msgstr ""
-
-msgid "Saved"
 msgstr ""
 
 msgid "Mounted"
@@ -2468,9 +2524,6 @@ msgstr ""
 msgid "Hardware Settings"
 msgstr ""
 
-msgid "GPU to use:"
-msgstr ""
-
 msgid "Proxy Settings"
 msgstr ""
 
@@ -2502,6 +2555,9 @@ msgid "Migrate legacy shortcuts"
 msgstr ""
 
 msgid "Clear Cache"
+msgstr ""
+
+msgid "GPU to use:"
 msgstr ""
 
 msgid "Confirm Reset"
@@ -2677,18 +2733,6 @@ msgstr "Error al cargar los temas"
 msgid "Prefix:"
 msgstr "Prefijo:"
 
-msgid "Wine Configuration"
-msgstr "Configuración de Wine"
-
-msgid "Registry Editor"
-msgstr "Editor del registro"
-
-msgid "Command Prompt"
-msgstr "Símbolo del sistema"
-
-msgid "Uninstaller"
-msgstr "Desinstalador"
-
 msgid "Create Prefix Backup"
 msgstr "Crear copia de seguridad del prefijo"
 
@@ -2700,9 +2744,6 @@ msgstr "Eliminar prefijo"
 
 msgid "Clear Prefix"
 msgstr "Limpiar prefijo"
-
-msgid "Failed to start process."
-msgstr "Error al iniciar el proceso."
 
 #, python-brace-format
 msgid "Are you sure you want to clear prefix '{}'?"
