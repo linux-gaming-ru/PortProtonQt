@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 from portprotonqt.config import CONFIG_FILE
 from portprotonqt.config import get_portproton_scripts_path
 from portprotonqt.debug_utils import get_cached_vk_gpu_info
-from portprotonqt.custom_widgets import CustomComboBox
+from portprotonqt.custom_widgets import CustomComboBox, XkbHotkeyButton
 from portprotonqt.localization import _
 from portprotonqt.logger import get_logger
 from portprotonqt.native_games import get_native_tool_paths
@@ -165,6 +165,13 @@ MANGOHUD_VALUE_SPECS = [
     {'key': 'font_file', 'label': _("Font"), 'type': 'combo', 'options': []},
 ]
 
+MANGOHUD_HOTKEY_SPECS = [
+    {'key': 'toggle_hud', 'label': _("Toggle overlay"), 'type': 'hotkey'},
+    {'key': 'toggle_hud_position', 'label': _("Cycle overlay position"), 'type': 'hotkey'},
+    {'key': 'toggle_fps_limit', 'label': _("Cycle FPS limit"), 'type': 'hotkey'},
+]
+MANGOHUD_VALUE_SPECS.extend(MANGOHUD_HOTKEY_SPECS)
+
 MANGOHUD_FONT_KEYS = {'font_scale', 'font_size', 'font_file'}
 
 MANGOHUD_VALUE_OPTION_TRANSLATIONS = {
@@ -213,7 +220,7 @@ MANGOHUD_BUTTON_PRESETS = {
         'toggles': {'fps_only'},
     },
     'compact': {
-        'config': 'position=top-right,hud_compact',
+        'config': 'hud_compact',
         'fps_limit': '',
         'toggles': {'frametime', 'cpu_temp', 'gpu_temp', 'ram', 'vram', 'wine', 'winesync'},
     },
@@ -547,6 +554,7 @@ class MangoHudSettingsMixin:
         self.mangohud_toggle_group = None
         self.mangohud_values_group = None
         self.mangohud_fonts_group = None
+        self.mangohud_hotkeys_group = None
         self.mangohud_fps_group = None
         self.mangohud_extra_group = None
         self.mangohud_action_buttons = []
@@ -571,6 +579,7 @@ class MangoHudSettingsMixin:
         self._add_mangohud_values_group(layout)
         self._add_mangohud_fonts_group(layout)
         self._add_mangohud_fps_group(layout)
+        self._add_mangohud_hotkeys_group(layout)
         self._add_mangohud_extra_group(layout)
         layout.addStretch()
 
@@ -584,6 +593,8 @@ class MangoHudSettingsMixin:
         for widget in self.mangohud_widgets.values():
             if isinstance(widget, QLineEdit):
                 widget.textChanged.connect(preview.schedule_update)
+            elif isinstance(widget, XkbHotkeyButton):
+                widget.binding_changed.connect(preview.schedule_update)
             else:
                 widget.currentIndexChanged.connect(preview.schedule_update)
         for checkbox in (*self.mangohud_toggle_widgets.values(), *self.mangohud_fps_widgets.values()):
@@ -607,7 +618,7 @@ class MangoHudSettingsMixin:
         gpu_count = sum(1 for _text, value in self.mangohud_gpu_options if value.isdigit())
 
         for spec in MANGOHUD_VALUE_SPECS:
-            if spec['key'] in MANGOHUD_FONT_KEYS:
+            if spec['key'] in MANGOHUD_FONT_KEYS or spec['type'] == 'hotkey':
                 continue
             if spec['key'] == 'fps_limit_method':
                 continue
@@ -924,6 +935,20 @@ class MangoHudSettingsMixin:
         layout.addLayout(grid)
         parent_layout.addWidget(group)
 
+    def _add_mangohud_hotkeys_group(self, parent_layout: QVBoxLayout) -> None:
+        group = QGroupBox(_("Hotkeys"))
+        group.setStyleSheet(self.theme.QGROUP_BOX_STYLE)
+        form = QFormLayout(group)
+        form.setVerticalSpacing(self.theme.exeSettingsGroupBoxElementVerticalSpacing)
+        form.setHorizontalSpacing(self.theme.exeSettingsGroupBoxElementHorizontalSpacing)
+        for spec in MANGOHUD_HOTKEY_SPECS:
+            button = XkbHotkeyButton(lambda binding: binding or _("Default value"), combinations=True)
+            button.setStyleSheet(self.theme.ACTION_BUTTON_STYLE)
+            self.mangohud_widgets[spec['key']] = button
+            form.addRow(spec['label'], button)
+        self.mangohud_hotkeys_group = group
+        parent_layout.addWidget(group)
+
     def _add_mangohud_extra_group(self, parent_layout):
         """Add raw config field for unsupported MangoHud parameters."""
         group = QGroupBox(_("Extra args"))
@@ -1103,6 +1128,7 @@ class MangoHudSettingsMixin:
             self.mangohud_fps_group.setVisible(config_visible)
         if self.mangohud_extra_group is not None:
             self.mangohud_extra_group.setVisible(config_visible)
+        self._update_mangohud_hotkeys_visibility()
 
         for button in self.mangohud_preset_buttons:
             button.setVisible(config_visible)
@@ -1295,6 +1321,9 @@ class MangoHudSettingsMixin:
         if widget is None:
             return
         text = value if isinstance(value, str) else ''
+        if isinstance(widget, XkbHotkeyButton):
+            widget.set_binding(text)
+            return
         if isinstance(widget, QLineEdit):
             widget.setText(text)
             return
@@ -1325,6 +1354,7 @@ class MangoHudSettingsMixin:
         known_keys = {key for key, _label in MANGOHUD_TOGGLE_SPECS}
         known_keys.update(spec['key'] for spec in MANGOHUD_VALUE_SPECS)
         known_keys.add('fps_limit')
+        hotkey_keys = {spec['key'] for spec in MANGOHUD_HOTKEY_SPECS}
         bool_keys = {key for key, _label in MANGOHUD_TOGGLE_SPECS}
         bool_keys.update({'cpu_stats', 'gpu_stats', 'fps', 'frame_timing'})
         parsed = {}
@@ -1339,7 +1369,7 @@ class MangoHudSettingsMixin:
                 current_key, current_value = self._split_mangohud_token(part)
                 continue
 
-            if current_key is not None and part not in bool_keys:
+            if current_key is not None and current_key not in hotkey_keys and part not in bool_keys:
                 current_value = f"{current_value},{part}"
                 continue
 
@@ -1415,6 +1445,8 @@ class MangoHudSettingsMixin:
         if widget is None:
             return ''
 
+        if isinstance(widget, XkbHotkeyButton):
+            return f"{spec['key']}={widget.binding}" if widget.binding else ''
         if isinstance(widget, QLineEdit):
             value = widget.text().strip()
         else:
@@ -1472,8 +1504,26 @@ class MangoHudSettingsMixin:
 
         return changes
 
+    def _update_mangohud_hotkeys_visibility(self, search_text: str | None = None) -> None:
+        group = getattr(self, 'mangohud_hotkeys_group', None)
+        if group is None:
+            return
+        gamepad = getattr(getattr(self, 'input_manager', None), 'gamepad', None)
+        if (gamepad is not None or self.current_settings.get('PW_MANGOHUD') != '1'
+                or self.current_settings.get('PW_MANGOHUD_USER_CONF') == '1'):
+            group.hide()
+            return
+        if search_text is None:
+            search_edit = getattr(self, 'search_edit', None)
+            search_text = search_edit.text().strip().lower() if isinstance(search_edit, QLineEdit) else ''
+        group.setVisible(
+            search_text in group.title().lower()
+            or any(search_text in spec['label'].lower() for spec in MANGOHUD_HOTKEY_SPECS)
+        )
+
     def _filter_mangohud_settings(self, search_text):
         """Filter MangoHud groups based on search text."""
+        self._update_mangohud_hotkeys_visibility(search_text)
         if not self.mangohud_category_groups:
             return
         config_visible = self.current_settings.get('PW_MANGOHUD') == '1' \
@@ -1510,7 +1560,10 @@ class MangoHudSettingsMixin:
             self.mangohud_category_combo.setVisible(True)
             self.on_mangohud_category_changed(self.mangohud_category_combo.currentText())
         self._update_mangohud_category_stack_height()
+        hotkeys_group = getattr(self, 'mangohud_hotkeys_group', None)
         for group_box in self.mangohud_tab.findChildren(QGroupBox):
+            if group_box is hotkeys_group:
+                continue
             if not config_visible:
                 group_box.setVisible(group_box is self.mangohud_actions_group)
                 continue

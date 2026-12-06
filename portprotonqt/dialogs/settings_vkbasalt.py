@@ -3,8 +3,7 @@
 import os
 from typing import Any, cast
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QKeyEvent, QKeySequence
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QGridLayout,
@@ -18,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from portprotonqt.custom_widgets import XkbHotkeyButton
 from portprotonqt.localization import _
 from portprotonqt.logger import get_logger
 
@@ -53,7 +53,6 @@ class VkBasaltSettingsMixin:
         self.vkbasalt_cas_label = None
         self.vkbasalt_toggle_key_label = None
         self.vkbasalt_toggle_key_button = None
-        self.vkbasalt_toggle_key_waiting = False
 
     def setup_vkbasalt_tab(self) -> None:
         """Create vkBasalt tab widgets."""
@@ -88,9 +87,11 @@ class VkBasaltSettingsMixin:
         self.vkbasalt_enable_button.clicked.connect(self.toggle_vkbasalt_enable)
         self.vkbasalt_user_conf_button = self._create_vkbasalt_button(_("Use system config"))
         self.vkbasalt_user_conf_button.clicked.connect(self.toggle_vkbasalt_user_conf)
-        self.vkbasalt_toggle_key_button = self._create_vkbasalt_button("")
-        self.vkbasalt_toggle_key_button.clicked.connect(self._start_vkbasalt_toggle_key_capture)
-        self.vkbasalt_toggle_key_button.installEventFilter(cast(QWidget, self))
+        key_button = XkbHotkeyButton(_("Toggle key: {0}").format)
+        key_button.setStyleSheet(self.theme.ACTION_BUTTON_STYLE)
+        key_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        key_button.binding_changed.connect(lambda: self._set_vkbasalt_toggle_key(key_button.binding))
+        self.vkbasalt_toggle_key_button = key_button
         self.vkbasalt_clear_button = self._create_vkbasalt_button(_("Clear"))
         self.vkbasalt_clear_button.clicked.connect(self.clear_vkbasalt_settings)
         layout.addWidget(self.vkbasalt_enable_button, 0, 0)
@@ -259,19 +260,10 @@ class VkBasaltSettingsMixin:
         style = self.theme.ACTION_BUTTON_ACTIVE_STYLE if active else self.theme.ACTION_BUTTON_STYLE
         button.setStyleSheet(style)
 
-    def _start_vkbasalt_toggle_key_capture(self) -> None:
-        self.vkbasalt_toggle_key_waiting = True
-        if self.vkbasalt_toggle_key_button is None:
-            return
-        self.vkbasalt_toggle_key_button.setText(_("Press a button to choose"))
-        self.vkbasalt_toggle_key_button.grabKeyboard()
-
     def _set_vkbasalt_toggle_key(self, key_name: str) -> None:
         self.current_settings['PW_VKBASALT_TOOGLE_KEY'] = key_name or 'Home'
         if self.vkbasalt_toggle_key_button is not None:
-            self.vkbasalt_toggle_key_button.setText(
-                _("Toggle key: {0}").format(self.current_settings['PW_VKBASALT_TOOGLE_KEY'])
-            )
+            self.vkbasalt_toggle_key_button.set_binding(self.current_settings['PW_VKBASALT_TOOGLE_KEY'])
 
     def _update_vkbasalt_toggle_key_visibility(self, _action: str | None = None) -> None:
         input_manager = getattr(self, 'input_manager', None)
@@ -287,24 +279,6 @@ class VkBasaltSettingsMixin:
             self.vkbasalt_actions_layout.addWidget(self.vkbasalt_clear_button, 1, clear_column)
         focus_policy = Qt.FocusPolicy.StrongFocus if visible else Qt.FocusPolicy.NoFocus
         self.vkbasalt_toggle_key_button.setFocusPolicy(focus_policy)
-        if not visible and self.vkbasalt_toggle_key_waiting:
-            self.vkbasalt_toggle_key_waiting = False
-            self.vkbasalt_toggle_key_button.releaseKeyboard()
-
-    def _handle_vkbasalt_key_button_event(self, obj: QWidget, event: QEvent) -> bool:
-        button = self.vkbasalt_toggle_key_button
-        if button is None or obj is not button:
-            return False
-        if event.type() != QEvent.Type.KeyPress or not self.vkbasalt_toggle_key_waiting:
-            return False
-
-        key_event = cast(QKeyEvent, event)
-        key_name = QKeySequence(key_event.key()).toString()
-        if key_name:
-            self._set_vkbasalt_toggle_key(key_name)
-        self.vkbasalt_toggle_key_waiting = False
-        button.releaseKeyboard()
-        return True
 
     def toggle_vkbasalt_enable(self) -> None:
         current_val = self.current_settings.get('PW_VKBASALT', '0')

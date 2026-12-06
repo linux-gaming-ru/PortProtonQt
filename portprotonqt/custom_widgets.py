@@ -1,12 +1,15 @@
 import os
 from itertools import accumulate
+from collections.abc import Callable
 from PySide6.QtWidgets import QLabel, QPushButton, QStyle, QStyleOptionButton, QWidget, QLayout, QLayoutItem, QScrollArea, QGraphicsOpacityEffect, QComboBox
 from PySide6.QtCore import QObject, Qt, Signal, QRect, QRectF, QSize, Property, QPropertyAnimation, QEasingCurve, QTimer, QEvent
-from PySide6.QtGui import QMouseEvent, QFont, QFontMetrics, QIcon, QPainter, QPalette, QColor, QWheelEvent
+from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent, QFont, QFontMetrics, QIcon, QPainter, QPalette, QColor, QWheelEvent
 from PySide6.QtSvg import QSvgRenderer
 from portprotonqt.theme_manager import ThemeManager
 from portprotonqt.config import ui_config
 from portprotonqt.qt_utils import get_device_pixel_ratio
+from portprotonqt.localization import _
+from portprotonqt.system_keyboard.layouts import keysym_name
 
 
 def _is_svg_icon(icon: object) -> bool:
@@ -40,6 +43,58 @@ class CustomComboBox(QComboBox):
         from portprotonqt.context_menu_manager import show_themed_line_edit_context_menu
 
         show_themed_line_edit_context_menu(line_edit, event.globalPos(), self.theme)
+
+
+class XkbHotkeyButton(QPushButton):
+    binding_changed = Signal()
+
+    def __init__(self, display: Callable[[str], str], *, combinations: bool = False) -> None:
+        super().__init__()
+        self._display = display
+        self._combinations = combinations
+        self.capturing = False
+        self._pressed: list[str] = []
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.set_binding('')
+        self.clicked.connect(self._start_capture)
+
+    def set_binding(self, binding: str) -> None:
+        self.capturing = False
+        self._pressed.clear()
+        self.binding = binding
+        self.setText(self._display(binding))
+
+    def _start_capture(self) -> None:
+        self._pressed.clear()
+        self.capturing = True
+        self.setFocus()
+        self.setText(_("Press a button to choose"))
+
+    def event(self, event: QEvent) -> bool:
+        if not self.capturing:
+            return super().event(event)
+        if event.type() == QEvent.Type.ShortcutOverride:
+            event.accept()
+            return True
+        if isinstance(event, QKeyEvent):
+            if event.isAutoRepeat():
+                return True
+            name = keysym_name(event.nativeVirtualKey())
+            if event.type() == QEvent.Type.KeyPress and name:
+                if not self._combinations:
+                    self.set_binding(name)
+                    self.binding_changed.emit()
+                elif name not in self._pressed:
+                    self._pressed.append(name)
+            elif event.type() == QEvent.Type.KeyRelease and name in self._pressed:
+                self.set_binding('+'.join(self._pressed))
+                self.binding_changed.emit()
+            return True
+        return super().event(event)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        self.set_binding(self.binding)
+        super().focusOutEvent(event)
 
 
 def compute_layout(nat_sizes, rect_width, spacing, max_scale, center_rows=True):

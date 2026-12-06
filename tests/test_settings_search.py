@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 from PySide6.QtCore import QEvent, QRect, Qt, QTimer
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -26,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from portprotonqt.custom_widgets import CustomComboBox
+from portprotonqt.custom_widgets import CustomComboBox, XkbHotkeyButton
 from portprotonqt.tabs.settings_tab import SettingsButtonsLayout
 from portprotonqt.dialogs.settings_gamescope import (
     GAMESCOPE_TOGGLE_CATEGORIES,
@@ -92,6 +93,106 @@ def test_settings_dialog_search_accepts_typing_without_search_focus() -> None:
         QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+@pytest.mark.parametrize(('tool', 'expected'), [('mangohud', 'Shift_R+comma'), ('vkbasalt', 'comma')])
+def test_settings_capture_native_hotkeys_without_typing_in_search(tool: str, expected: str) -> None:
+    from portprotonqt.dialogs.settings_dialog import ExeSettingsDialog
+
+    dialog = ExeSettingsDialog.__new__(ExeSettingsDialog)
+    QDialog.__init__(dialog)
+    dialog.init_mangohud_state()
+    dialog.init_vkbasalt_state()
+    dialog.theme = SimpleNamespace(
+        QGROUP_BOX_STYLE='', ACTION_BUTTON_STYLE='', exeSettingsGroupBoxBlockSpacing=0,
+        exeSettingsGroupBoxElementVerticalSpacing=0, exeSettingsGroupBoxElementHorizontalSpacing=0,
+    )
+    dialog.current_settings = {}
+    dialog.settings_loading = False
+    dialog.save_timer = QTimer(dialog)
+    dialog.search_edit = QLineEdit(dialog)
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(dialog.search_edit)
+    if tool == 'mangohud':
+        dialog._add_mangohud_hotkeys_group(layout)
+        button = dialog.mangohud_widgets['toggle_hud']
+    else:
+        dialog._add_vkbasalt_actions_group(layout)
+        button = dialog.vkbasalt_toggle_key_button
+    assert isinstance(button, XkbHotkeyButton)
+    dialog._connect_autosave()
+    dialog.show()
+    QApplication.processEvents()
+    _application.installEventFilter(dialog)
+
+    try:
+        button.click()
+        assert not dialog.save_timer.isActive()
+        if tool == 'mangohud':
+            QApplication.sendEvent(button, QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Shift, Qt.KeyboardModifier.ShiftModifier, 62, 0xFFE2, 0,
+            ))
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QApplication.sendEvent(button, QKeyEvent(kind, Qt.Key.Key_Comma, Qt.KeyboardModifier.NoModifier,
+                                                     59, 0x2C, 0, ','))
+        assert button.binding == expected
+        assert dialog.search_edit.text() == ''
+        assert dialog.save_timer.isActive()
+        if tool == 'vkbasalt':
+            assert dialog.current_settings['PW_VKBASALT_TOOGLE_KEY'] == expected
+        button.click()
+        dialog.search_edit.setFocus()
+        assert not button.capturing
+        assert button.binding == expected
+    finally:
+        _application.removeEventFilter(dialog)
+        dialog.save_timer.stop()
+        dialog.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def test_mangohud_hotkey_config_round_trip() -> None:
+    from portprotonqt.dialogs.settings_mangohud import MANGOHUD_HOTKEY_SPECS
+
+    settings = MangoHudSettingsMixin()
+    spec = MANGOHUD_HOTKEY_SPECS[0]
+    button = XkbHotkeyButton(str, combinations=True)
+    settings.mangohud_widgets = {spec['key']: button}
+    parsed, raw = settings._parse_mangohud_config('toggle_hud=Shift_R+F1,unknown_flag,upload_log=F3')
+    assert raw == ['unknown_flag', 'upload_log=F3']
+    settings._set_mangohud_value_widget(spec, parsed[spec['key']])
+    assert button.binding == 'Shift_R+F1'
+    assert settings._build_mangohud_value_token(spec) == 'toggle_hud=Shift_R+F1'
+    settings._set_mangohud_value_widget(spec, None)
+    assert settings._build_mangohud_value_token(spec) == ''
+
+
+def test_mangohud_hotkeys_stay_hidden_during_search_with_gamepad() -> None:
+    class Settings(MangoHudSettingsMixin):
+        input_manager: SimpleNamespace
+        search_edit: QLineEdit
+
+    settings = Settings()
+    settings.init_mangohud_state()
+    settings.current_settings = {'PW_MANGOHUD': '1'}
+    settings.input_manager = SimpleNamespace(gamepad=None)
+    settings.mangohud_hotkeys_group = QGroupBox('Hotkeys')
+    settings.search_edit = QLineEdit()
+
+    settings._update_mangohud_hotkeys_visibility()
+    assert not settings.mangohud_hotkeys_group.isHidden()
+    settings.input_manager.gamepad = object()
+    settings._update_mangohud_hotkeys_visibility()
+    assert settings.mangohud_hotkeys_group.isHidden()
+    settings._filter_mangohud_settings('hotkeys')
+    assert settings.mangohud_hotkeys_group.isHidden()
+
+    settings.input_manager.gamepad = None
+    settings.search_edit.setText('not a matching search')
+    settings._update_mangohud_hotkeys_visibility()
+    assert settings.mangohud_hotkeys_group.isHidden()
+    settings._filter_mangohud_settings('')
+    assert not settings.mangohud_hotkeys_group.isHidden()
+
+
 def test_mangohud_search_ignores_unavailable_categories() -> None:
     settings = MangoHudSettingsMixin()
     settings.mangohud_category_groups = {}
@@ -101,6 +202,7 @@ def test_mangohud_search_ignores_unavailable_categories() -> None:
 
 @pytest.mark.parametrize(('preset', 'expected'), [
     ('fps_only', {'fps_only'}),
+    ('compact', {'hud_compact', 'frametime'}),
     ('rivatuner', {'gpu_text=GPU', 'gpu_stats', 'cpu_stats', 'fps', 'frame_timing'}),
 ])
 def test_mangohud_preview_uses_loaded_ppdb_and_live_preset(
@@ -115,6 +217,10 @@ def test_mangohud_preview_uses_loaded_ppdb_and_live_preset(
     settings.mangohud_toggle_widgets = {key: QCheckBox() for key, _ in MANGOHUD_TOGGLE_SPECS}
     settings.mangohud_fps_widgets = {'60': QCheckBox()}
     settings.mangohud_extra_edit = QPlainTextEdit()
+    position = CustomComboBox()
+    for corner in ('top-left', 'top-right'):
+        position.addItem(corner, corner)
+    settings.mangohud_widgets['position'] = position
     monkeypatch.setattr(settings, '_update_mangohud_toggle_buttons', Mock())
     preview = Mock()
     settings.mangohud_preview = preview
@@ -132,6 +238,8 @@ def test_mangohud_preview_uses_loaded_ppdb_and_live_preset(
     assert expected <= set(config.splitlines())
     if preset == 'fps_only':
         assert config == 'fps_only\n'
+    if preset == 'compact':
+        assert 'position=' not in config
     settings.mangohud_extra_edit.setPlainText('gpu_text=GPU,\n\n  cpu_text=CPU\nnetwork=eth0,eth1')
     config = settings._build_mangohud_config()
     assert config.endswith('gpu_text=GPU,cpu_text=CPU,network=eth0,eth1')

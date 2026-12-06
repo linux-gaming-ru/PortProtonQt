@@ -41,7 +41,7 @@ class SettingsVisualNavigationMixin(InputMixin):
                 widget for widget in mangohud_tab.findChildren(
                     QPushButton, options=Qt.FindChildOption.FindChildrenRecursively
                 )
-                if widget.isVisible() and widget.isEnabled()
+                if widget.isVisible() and widget.isEnabled() and widget not in value_widgets
             ]
         preset_section = self._sort_widgets_by_position(preset_buttons) if preset_buttons else []
 

@@ -51,7 +51,7 @@ from portprotonqt.config import (
     exe_settings_favorites_config,
     ui_config,
 )
-from portprotonqt.custom_widgets import AutoSizeButton, CustomComboBox
+from portprotonqt.custom_widgets import AutoSizeButton, CustomComboBox, XkbHotkeyButton
 from portprotonqt.dialogs.base import DraggableDialog
 from portprotonqt.dialogs.dialog_utils import create_dialog_hints_widget, update_dialog_hints
 from portprotonqt.dialogs.proton_manager import show_proton_manager
@@ -267,6 +267,11 @@ class ExeSettingsDialog(
                 'settings_dialog',
                 self.input_manager.gamepad_hotplug,
                 self._update_vkbasalt_toggle_key_visibility,
+            )
+            self.input_manager.connect_surface_signal(
+                'settings_dialog',
+                self.input_manager.gamepad_hotplug,
+                lambda _action: self._update_mangohud_hotkeys_visibility(),
             )
 
         self.hints_widget, self.hints_labels = create_dialog_hints_widget(
@@ -1561,6 +1566,8 @@ class ExeSettingsDialog(
                 widget.toggled.connect(self._schedule_save)
             elif isinstance(widget, QSlider):
                 widget.valueChanged.connect(self._schedule_save)
+            elif isinstance(widget, XkbHotkeyButton):
+                widget.binding_changed.connect(self._schedule_save)
             elif isinstance(widget, QPushButton):
                 widget.clicked.connect(self._schedule_save)
             else:
@@ -1830,6 +1837,8 @@ class ExeSettingsDialog(
         super().closeEvent(event)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if isinstance(obj, XkbHotkeyButton) and obj.capturing and isinstance(event, QKeyEvent):
+            return False
         if (
             event.type() == QEvent.Type.KeyPress
             and self.isVisible()
@@ -1938,10 +1947,6 @@ class ExeSettingsDialog(
                     rect.width(), height,
                 )
             return False
-
-        if isinstance(obj, QWidget) and self._handle_vkbasalt_key_button_event(obj, event):
-            self._schedule_save()
-            return True
 
         action_buttons = (
             getattr(self, "cancel_button", None),

@@ -14,9 +14,27 @@ from portprotonqt.system_keyboard.keys import (
 )
 
 
+XKB_KEYPAD_FIRST = 0xFF80  # KP_Space
+XKB_KEYPAD_LAST = 0xFFBD  # KP_Equal
+
+
 @lru_cache(maxsize=1)
 def _symbols() -> dict[str, dict[str, str]]:
     return orjson.loads(files('portprotonqt').joinpath('keyboard_symbols.json').read_bytes())
+
+
+def keysym_name(symbol: int) -> str:
+    """Return an XKB configuration name from the bundled symbol table."""
+    value = _symbols()['keysyms'].get(str(symbol), '')
+    if value in {'NoSymbol', 'VoidSymbol'}:
+        return ''
+    if len(value) != 1:
+        return value
+    keypad = XKB_KEYPAD_FIRST <= symbol <= XKB_KEYPAD_LAST
+    if not keypad and value.isascii() and value.isalnum():
+        return value
+    return next((name for name, label in _symbols()['names'].items()
+                 if label == value and name.startswith('KP_') == keypad), '')
 
 
 def keysym_label(symbol: int | str) -> str:
