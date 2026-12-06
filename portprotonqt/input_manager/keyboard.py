@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QTableWidget,
     QWidget,
 )
@@ -267,6 +268,9 @@ class KeyboardInputMixin(InputMixin):
     def _handle_input_key_press(self, key: int, modifiers: int) -> bool:
         if self._handle_input_system_key(key, modifiers):
             return True
+        if key in (KEY_BACKSPACE, KEY_ENTER, KEY_RETURN, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN):
+            if isinstance(self._focused_widget(), QPlainTextEdit):
+                return False
         if self._handle_input_file_explorer_key(key):
             return True
         if self._handle_input_text_key(key):

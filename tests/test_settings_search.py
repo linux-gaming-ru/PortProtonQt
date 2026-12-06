@@ -18,9 +18,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QDialog,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QTableWidget,
     QStackedWidget,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -33,6 +35,7 @@ from portprotonqt.dialogs.settings_gamescope import (
 )
 from portprotonqt.dialogs.settings_mangohud import (
     MANGOHUD_TOGGLE_CATEGORIES,
+    MANGOHUD_TOGGLE_SPECS,
     MANGOHUD_TOGGLE_DESCRIPTIONS,
     MangoHudSettingsMixin,
 )
@@ -94,6 +97,145 @@ def test_mangohud_search_ignores_unavailable_categories() -> None:
     settings.mangohud_category_groups = {}
 
     settings._filter_mangohud_settings("fps")
+
+
+@pytest.mark.parametrize(('preset', 'expected'), [
+    ('fps_only', {'fps_only'}),
+    ('rivatuner', {'gpu_text=GPU', 'gpu_stats', 'cpu_stats', 'fps', 'frame_timing'}),
+])
+def test_mangohud_preview_uses_loaded_ppdb_and_live_preset(
+    monkeypatch: pytest.MonkeyPatch, preset: str, expected: set[str],
+) -> None:
+    from unittest.mock import Mock
+
+    settings = MangoHudSettingsMixin()
+    settings.init_mangohud_state()
+    original = {'MANGOHUD_CONFIG': 'cpu_stats,fps', 'FPS_LIMIT': '60', 'PW_SCREEN_RESOLUTION': '1920x1080'}
+    settings.current_settings = original.copy()
+    settings.mangohud_toggle_widgets = {key: QCheckBox() for key, _ in MANGOHUD_TOGGLE_SPECS}
+    settings.mangohud_fps_widgets = {'60': QCheckBox()}
+    settings.mangohud_extra_edit = QPlainTextEdit()
+    monkeypatch.setattr(settings, '_update_mangohud_toggle_buttons', Mock())
+    preview = Mock()
+    settings.mangohud_preview = preview
+    settings.populate_mangohud()
+    settings.start_mangohud_preview()
+
+    config, system_layers = preview.start.call_args.args
+    assert not system_layers
+    assert {'cpu_stats', 'fps', 'fps_limit=60'} <= set(config.splitlines())
+    settings.apply_mangohud_button_preset(preset)
+    preview.schedule_update.assert_called_once()
+    settings._refresh_mangohud_preview()
+
+    (config,) = preview.update_config.call_args.args
+    assert expected <= set(config.splitlines())
+    if preset == 'fps_only':
+        assert config == 'fps_only\n'
+    settings.mangohud_extra_edit.setPlainText('gpu_text=GPU,\n\n  cpu_text=CPU\nnetwork=eth0,eth1')
+    config = settings._build_mangohud_config()
+    assert config.endswith('gpu_text=GPU,cpu_text=CPU,network=eth0,eth1')
+    assert '\n' not in config
+    assert settings.current_settings == original
+
+
+def test_mangohud_preview_expands_fps_only_when_metrics_are_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = MangoHudSettingsMixin()
+    monkeypatch.setattr(settings, '_build_mangohud_config', lambda: 'fps_only,display_server,exec_name,time')
+    assert set(settings._mangohud_config_file_text(preview=True).splitlines()) == {
+        'fps', 'display_server', 'exec_name', 'time',
+    }
+    assert 'fps_only' in settings._mangohud_config_file_text().splitlines()
+    monkeypatch.setattr(settings, '_build_mangohud_config', lambda: 'fps_only,text_outline,font_size=32')
+    assert set(settings._mangohud_config_file_text(preview=True).splitlines()) == {
+        'fps_only', 'text_outline', 'font_size=32',
+    }
+
+
+def test_mangohud_extra_editor_wraps_and_backspace_edits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from PySide6.QtGui import QTextCursor
+    from portprotonqt.input_manager.keyboard import KEY_BACKSPACE, KeyboardInputMixin
+    from portprotonqt.theme_manager import ThemeWrapper, load_theme
+
+    class Settings(QWidget, MangoHudSettingsMixin):
+        pass
+
+    widget = Settings()
+    widget.theme = ThemeWrapper(load_theme('standart'))
+    widget._add_mangohud_extra_group(QVBoxLayout(widget))
+    widget.resize(420, 240)
+    widget.show()
+    editor = widget.mangohud_extra_edit
+    editor.setPlainText('gpu_text=GPU, cpu_text=CPU, ' * 12)
+    editor.moveCursor(QTextCursor.MoveOperation.End)
+    editor.setFocus()
+    QApplication.processEvents()
+    assert editor.document().firstBlock().layout().lineCount() > 1
+
+    keyboard = KeyboardInputMixin()
+    monkeypatch.setattr(keyboard, '_focused_widget', lambda: editor)
+    assert not keyboard._handle_input_key_press(KEY_BACKSPACE, 0)
+    original = editor.toPlainText()
+    QTest.keyClick(editor, Qt.Key.Key_Backspace)
+    assert editor.toPlainText() == original[:-1]
+    assert widget.isVisible()
+    widget.close()
+
+
+def test_mangohud_preview_updates_private_config_and_stops_on_hide(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from unittest.mock import Mock
+    from PySide6.QtCore import QProcess, QTemporaryFile
+    from portprotonqt.dialogs import settings_mangohud as module
+
+    monkeypatch.setenv('MANGOHUD_CONFIGFILE', '/game/MangoHud.conf')
+    monkeypatch.setenv('MANGOHUD_CONFIG', 'cpu_stats')
+    monkeypatch.setattr(module, 'QTemporaryFile', lambda parent: QTemporaryFile(str(tmp_path / 'preview.XXXXXX'), parent))
+    monkeypatch.setattr(module.MangoHudPreview, '_find_library', staticmethod(lambda _system: '/mock/libMangoHud.so'))
+    parent = QWidget()
+    parent.show()
+    preview = module.MangoHudPreview(parent, 100, 160)
+    process = preview._renderer
+    start = Mock()
+    kill = Mock()
+    monkeypatch.setattr(process, 'start', start)
+    monkeypatch.setattr(process, 'kill', kill)
+
+    preview.start('fps_only\nposition=bottom-right\n', False)
+    env = process.processEnvironment()
+    config = Path(env.value('MANGOHUD_CONFIGFILE'))
+    assert config.read_text() == 'fps_only\nposition=bottom-right\n'
+    assert not env.contains('MANGOHUD_CONFIG')
+    assert module.os.environ['MANGOHUD_CONFIGFILE'] == '/game/MangoHud.conf'
+    preview.update_config('fps_only\n')
+    assert config.read_text() == 'fps_only\n'
+    start.assert_called_once()
+    monkeypatch.setattr(process, 'state', lambda: QProcess.ProcessState.Running)
+    preview.schedule_update()
+    parent.hide()
+    kill.assert_called_once()
+    assert not config.exists()
+    assert not preview.update_timer.isActive()
+
+
+def test_mangohud_preview_scales_wider_frame_without_cropping(monkeypatch: pytest.MonkeyPatch) -> None:
+    from PySide6.QtCore import QByteArray, QTemporaryFile
+    from portprotonqt.dialogs.settings_mangohud import MangoHudPreview
+
+    parent = QWidget()
+    preview = MangoHudPreview(parent, 100, 160)
+    preview._config = QTemporaryFile(preview)
+    row = b'\x00\x00\x00' * 150 + b'\xff\x00\x00' * 10
+    frame = row * 160
+    monkeypatch.setattr(preview._renderer, 'readAllStandardOutput', lambda: QByteArray(frame))
+
+    preview._read_frames()
+
+    image = preview.pixmap().toImage()
+    assert image.size() == preview.size()
+    assert image.pixelColor(image.width() - 1, image.height() // 2).red() == 255
+    preview.stop()
 
 
 def test_mangohud_parser_recognizes_font_settings() -> None:
@@ -849,6 +991,34 @@ def autosave_dialog(request, monkeypatch, tmp_path) -> tuple[QDialog, list[list[
     monkeypatch.setattr(QProcess, 'start', lambda _self, program, args: calls.append(args))
 
     return dialog, calls, user_conf
+
+
+@pytest.mark.parametrize('autosave_dialog', [False], indirect=True)
+def test_settings_autosave_uses_mangohud_default_returned_by_script(
+    autosave_dialog: tuple, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PySide6.QtCore import QByteArray, QProcess
+    from portprotonqt.dialogs.settings_dialog import ExeSettingsDialog
+
+    widget, calls, _ = autosave_dialog
+    dialog = cast(ExeSettingsDialog, widget)
+    generated = 'cpu_stats,font_size=24'
+    applied: list[str] = []
+    monkeypatch.setattr(dialog, '_collect_mangohud_changes', lambda: ['PW_MANGOHUD=1'] if not applied else [])
+    monkeypatch.setattr(dialog, '_build_mangohud_config', lambda: applied[-1] if applied else '')
+    monkeypatch.setattr(dialog, '_apply_mangohud_config_to_widgets', lambda config, _fps: applied.append(config))
+
+    dialog.apply_changes()
+    assert 'PW_MANGOHUD=1' in calls[0]
+    assert not any(arg.startswith('MANGOHUD_CONFIG=') for arg in calls[0])
+    process = dialog.save_process
+    monkeypatch.setattr(process, 'readAllStandardOutput', lambda: QByteArray(f'MANGOHUD_CONFIG={generated}\n'.encode()))
+    process.finished.emit(0, QProcess.ExitStatus.NormalExit)
+
+    assert applied == [generated]
+    assert dialog.current_settings['MANGOHUD_CONFIG'] == generated
+    assert len(calls) == 1
+    dialog.deleteLater()
 
 
 @pytest.mark.parametrize('autosave_dialog', [False, True], indirect=True)

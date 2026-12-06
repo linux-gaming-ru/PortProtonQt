@@ -369,7 +369,13 @@ Usage examples:
     --edit-db)
         # --edit-db /полный/путь/до/файла.exe PW_MANGOHUD=1 PW_VKBASALT=0 (и т.д) для примера
         set_several_variables "${@:3}"
-        edit_db_from_gui $keys_all
+        edit_db_from_gui $keys_all || exit $?
+        if [[ " $keys_all" == *" PW_MANGOHUD "* && "$PW_MANGOHUD" == "1" \
+              && "$PW_MANGOHUD_USER_CONF" != "1" && -z "$MANGOHUD_CONFIG" \
+              && " $keys_all" != *" MANGOHUD_CONFIG "* ]] ; then
+            pw_init_mangohud_config || exit $?
+            printf 'MANGOHUD_CONFIG=%s\n' "$MANGOHUD_CONFIG"
+        fi
         exit 0
         ;;
     --get-user-conf)

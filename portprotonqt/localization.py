@@ -94,7 +94,9 @@ def get_system_locale():
             continue
     try:
         loc = locale.getlocale()[0]
-        return str(Locale.parse(loc)) if loc else 'en'
+        if not loc or loc.split('.', 1)[0].lower() in {'c', 'posix', 'en_us_posix'}:
+            return 'en'
+        return str(Locale.parse(loc))
     except (UnknownLocaleError, ValueError):
         return 'en'
 

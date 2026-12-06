@@ -1,6 +1,6 @@
 from typing import cast, Any
 from PySide6.QtWidgets import (QFrame, QVBoxLayout, QPushButton, QGridLayout,
-                               QSizePolicy, QWidget, QLineEdit, QScrollArea, QDialog)
+                               QSizePolicy, QWidget, QLineEdit, QPlainTextEdit, QScrollArea, QDialog)
 from PySide6.QtCore import Qt, Signal, QProcess, QSize, QEvent, QPoint
 from PySide6.QtGui import QPixmap, QIcon
 from portprotonqt.animations import VirtualKeyboardAnimations
@@ -495,11 +495,14 @@ class VirtualKeyboard(QFrame):
                     key_to_restore = next((k for k, btn in self.buttons.items() if btn == focused_button), None)
 
                 key = "&" if key == "&&" else key
-                cursor_pos = self.current_input_widget.cursorPosition()
-                text = self.current_input_widget.text()
-                new_text = text[:cursor_pos] + key + text[cursor_pos:]
-                self.current_input_widget.setText(new_text)
-                self.current_input_widget.setCursorPosition(cursor_pos + len(key))
+                if isinstance(self.current_input_widget, QPlainTextEdit):
+                    self.current_input_widget.insertPlainText(key)
+                else:
+                    cursor_pos = self.current_input_widget.cursorPosition()
+                    text = self.current_input_widget.text()
+                    new_text = text[:cursor_pos] + key + text[cursor_pos:]
+                    self.current_input_widget.setText(new_text)
+                    self.current_input_widget.setCursorPosition(cursor_pos + len(key))
                 self.keyPressed.emit(key)
                 self.highlight_cursor_position()
 
@@ -515,7 +518,10 @@ class VirtualKeyboard(QFrame):
     def on_tab_click(self):
         if self.current_input_widget is not None:
             try:
-                self.current_input_widget.insert('\t')
+                if isinstance(self.current_input_widget, QPlainTextEdit):
+                    self.current_input_widget.insertPlainText('\t')
+                else:
+                    self.current_input_widget.insert('\t')
                 self.keyPressed.emit('Tab')
                 if self.current_input_widget:
                     self.current_input_widget.setFocus()
@@ -541,6 +547,12 @@ class VirtualKeyboard(QFrame):
         """Handle single Backspace press"""
         if self.current_input_widget is not None:
             try:
+                if isinstance(self.current_input_widget, QPlainTextEdit):
+                    cursor = self.current_input_widget.textCursor()
+                    if cursor.hasSelection() or not cursor.atStart():
+                        cursor.deletePreviousChar()
+                        self.keyPressed.emit('Backspace')
+                    return
                 cursor_pos = self.current_input_widget.cursorPosition()
                 text = self.current_input_widget.text()
 
@@ -572,10 +584,12 @@ class VirtualKeyboard(QFrame):
 
     def on_enter_click(self):
         """Handle Enter button action"""
-        #  For now placeholder for new line, in QLineEdit works as space press
         if self.current_input_widget is not None:
             try:
-                self.current_input_widget.insert('\n')
+                if isinstance(self.current_input_widget, QPlainTextEdit):
+                    self.current_input_widget.insertPlainText('\n')
+                else:
+                    self.current_input_widget.insert('\n')
                 self.keyPressed.emit('Enter')
             except RuntimeError:
                 self.current_input_widget = None

@@ -1553,6 +1553,8 @@ class ExeSettingsDialog(
                 if isinstance(widget.parent(), QComboBox):
                     continue
                 widget.textChanged.connect(self._schedule_save)
+            elif isinstance(widget, QPlainTextEdit):
+                widget.textChanged.connect(self._schedule_save)
             elif isinstance(widget, QComboBox):
                 widget.currentTextChanged.connect(self._schedule_save)
             elif isinstance(widget, QCheckBox):
@@ -1599,7 +1601,6 @@ class ExeSettingsDialog(
             return
         self.save_timer.stop()
         changes = []
-        mangohud_enabled = False
 
         for key, orig_val in self.original_values.items():
             if key in self.blocked_keys:
@@ -1622,9 +1623,6 @@ class ExeSettingsDialog(
                 continue
             if new_val != orig_val:
                 changes.append(f"{key}={new_val}")
-                # Track if PW_MANGOHUD is being enabled
-                if key == 'PW_MANGOHUD' and new_val == '1':
-                    mangohud_enabled = True
 
         for key, widget in self.advanced_widgets.items():
             orig_val = self.original_display_values.get(key, '')
@@ -1703,10 +1701,10 @@ class ExeSettingsDialog(
             changes = [change for change in changes if not change.startswith("PW_GAMESCOPE=")]
             changes.append("PW_GAMESCOPE=1")
 
-        # If PW_MANGOHUD is being enabled and MANGOHUD_CONFIG is not in current settings,
-        # add it from the var file
         has_mangohud_config_change = any(change.startswith("MANGOHUD_CONFIG=") for change in changes)
-        if mangohud_enabled and 'MANGOHUD_CONFIG' not in self.current_settings and not has_mangohud_config_change:
+        if ((self.user_conf or self.game_source == 'native') and 'PW_MANGOHUD=1' in changes
+                and self.current_settings.get('PW_MANGOHUD_USER_CONF') != '1'
+                and not self.current_settings.get('MANGOHUD_CONFIG') and not has_mangohud_config_change):
             default_config = self._get_default_mangohud_config()
             if default_config:
                 changes.append(f"MANGOHUD_CONFIG={default_config}")
@@ -1802,6 +1800,17 @@ class ExeSettingsDialog(
             QMessageBox.warning(self, _("Error"), _("Failed to apply changes. Check logs."))
             logger.error(f"Failed to apply changes: {error_output}")
         else:
+            if self.saved_values.get('PW_MANGOHUD') == '1' and 'MANGOHUD_CONFIG' not in self.saved_values:
+                output = bytes(process.readAllStandardOutput().data()).decode('utf-8', 'replace')
+                for line in output.splitlines():
+                    key, _separator, value = line.partition('=')
+                    if key != 'MANGOHUD_CONFIG' or not value:
+                        continue
+                    if not self._build_mangohud_config():
+                        self._apply_mangohud_config_to_widgets(value, '')
+                        value = self._build_mangohud_config()
+                    self.saved_values[key] = value
+                    break
             self._finish_save()
 
     def closeEvent(self, event):
