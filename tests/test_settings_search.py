@@ -33,6 +33,7 @@ from portprotonqt.dialogs.settings_gamescope import (
 )
 from portprotonqt.dialogs.settings_mangohud import (
     MANGOHUD_TOGGLE_CATEGORIES,
+    MANGOHUD_TOGGLE_SPECS,
     MANGOHUD_TOGGLE_DESCRIPTIONS,
     MangoHudSettingsMixin,
 )
@@ -94,6 +95,35 @@ def test_mangohud_search_ignores_unavailable_categories() -> None:
     settings.mangohud_category_groups = {}
 
     settings._filter_mangohud_settings("fps")
+
+
+@pytest.mark.parametrize(('preset', 'expected'), [
+    ('fps_only', {'fps_only'}),
+    ('rivatuner', {'gpu_text=GPU', 'gpu_stats', 'cpu_stats', 'fps', 'frame_timing'}),
+])
+def test_mangohud_preview_passes_preset_to_vkcube(
+    monkeypatch: pytest.MonkeyPatch, preset: str, expected: set[str],
+) -> None:
+    from unittest.mock import Mock
+
+    settings = MangoHudSettingsMixin()
+    settings.init_mangohud_state()
+    settings.start_sh = ['portproton']
+    settings._get_process_args = lambda args: ['portproton', *args]
+    settings.mangohud_toggle_widgets = {key: QCheckBox() for key, _ in MANGOHUD_TOGGLE_SPECS}
+    settings.mangohud_extra_edit = QLineEdit()
+    process = Mock()
+    monkeypatch.setattr('portprotonqt.dialogs.settings_mangohud.QProcess', Mock(return_value=process))
+
+    settings.apply_mangohud_button_preset(preset)
+    settings.start_mangohud_preview()
+
+    process.start.assert_called_once()
+    program, (cli, flag, config) = process.start.call_args.args
+    assert (program, cli, flag) == ('portproton', 'cli', '--mangohud-preview')
+    assert expected <= {token.strip() for token in config.split(',')}
+    if preset == 'fps_only':
+        assert config == 'fps_only'
 
 
 def test_mangohud_parser_recognizes_font_settings() -> None:

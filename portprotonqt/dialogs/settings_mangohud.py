@@ -203,7 +203,7 @@ MANGOHUD_BUTTON_PRESETS = {
     'fps_only': {
         'config': 'position=top-left',
         'fps_limit': '',
-        'toggles': {'show_fps_limit'},
+        'toggles': {'fps_only'},
     },
     'compact': {
         'config': 'position=top-right,hud_compact',
@@ -1161,6 +1161,7 @@ class MangoHudSettingsMixin:
         known_keys.update(spec['key'] for spec in MANGOHUD_VALUE_SPECS)
         known_keys.add('fps_limit')
         bool_keys = {key for key, _label in MANGOHUD_TOGGLE_SPECS}
+        bool_keys.update({'cpu_stats', 'gpu_stats', 'fps', 'frame_timing'})
         parsed = {}
         raw_tokens = []
         current_key = None
