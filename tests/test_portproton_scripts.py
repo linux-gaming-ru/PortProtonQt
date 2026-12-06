@@ -600,18 +600,20 @@ def test_reshade_switches_between_proxy_and_specialk_plugin(tmp_path: Path, arch
         name + " () {" + helper.split(name + " () {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
         for name in ("pw_specialk_sync_files", "pw_reshade_sync_files")
     )
+    prepare = "pw_reshade_prepare_runtime () ("
+    functions += prepare + helper.split(prepare, 1)[1].split("\n)\n", 1)[0] + "\n)\n"
     game = tmp_path / "game"
     game.mkdir()
     exe = game / "game.exe"
     exe.touch()
-    root = tmp_path / "reshade_windows"
-    runtime = root / "reshade/1_Addon"
-    runtime.mkdir(parents=True)
-    (root / "shaders/Shaders").mkdir(parents=True)
+    runtime = tmp_path / "reshade_windows/reshade/1_full"
+    (runtime / "shader_pack/Shaders").mkdir(parents=True)
     for path in ("ReShade32.dll", "ReShade64.dll", "ReShade32.json", "ReShade64.json"):
         (runtime / path).write_text("reshade")
     for path in ("d3dcompiler_47.dll", "d3d8.dll"):
-        (root / path).touch()
+        (runtime / path).touch()
+    (game / "reshade_version").write_text("1_Addon\nd3d9.dll\n")
+    (game / "ReShadePreset.ini").write_text("preset")
     sk = tmp_path / "specialk/specialk-1"
     sk.mkdir(parents=True)
     (sk / f"SpecialK{arch}.dll").write_text("specialk")
@@ -627,6 +629,7 @@ var_winedlloverride_update() { :; }
 plugin="$PATH_TO_GAME/ReShade${TEST_ARCH}.dll"
 proxy="$PATH_TO_GAME/d3d9.dll"
 PW_USE_SPECIALK=0 sync_files
+[[ $(<"$PATH_TO_GAME/ReShadePreset.ini") == preset ]] || exit 5
 [[ -f "$proxy" && ! -L "$proxy" && $(<"$proxy") == reshade && ! -e "$plugin" ]] || exit 1
 PW_USE_SPECIALK=1 sync_files
 [[ $(<"$proxy") == specialk && -f "$plugin" && ! -L "$plugin" && $(<"$plugin") == reshade ]] || exit 2
@@ -644,6 +647,72 @@ PW_USE_SPECIALK=0 sync_files
              "PW_USE_RESHADE": "1", "PW_RESHADE_VER": "1", "PW_SPECIALK_VER": "1"},
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_epic_wrapper_uses_configured_cloud_mirror(tmp_path: Path) -> None:
+    script = r'''
+source "$1"
+PORT_WINE_TMP_PATH="$2"
+PW_EPIC_WRAPPER_VER=0.4
+MIRROR=CLOUD
+url_cloud=https://cloud.linux-gaming.ru/portproton
+check_gamescope_session() { return 1; }
+curl() {
+    [[ "${@: -3:1}" == "$url_cloud/EGS_WRAPPER_0.4.exe" && "${@: -2:1}" == -o ]] || return 2
+    [[ "${@: -1}" == "$PW_EPIC_WRAPPER_EXE" ]] || return 2
+    printf wrapper > "$PW_EPIC_WRAPPER_EXE"
+}
+try_check_sha256sum() { [[ "$1" == "$url_cloud/EGS_WRAPPER_0.4.exe" ]]; }
+fatal() { exit 1; }
+prepare_epic_wrapper || exit 2
+[[ $(<"$PW_EPIC_WRAPPER_EXE") == wrapper ]]
+'''
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", "build-aux/share/portproton/scripts/functions_helper", str(tmp_path)],
+        capture_output=True, text=True, check=False,
+        env={"PATH": os.defpath, "HOME": str(tmp_path)},
+    )
+    assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+
+
+def test_reshade_bundle_is_cached_only_after_both_extractions(tmp_path: Path) -> None:
+    script = r'''
+source "$1"
+PW_RESHADE_VER=6.8.0
+package=ReShade_6.8.0_full
+runtime="$2/reshade/6.8.0_full"
+try_download() {
+    [[ "$#" == 2 && "$1" == "https://github.com/Castro-Fidel/vulkan/releases/download/$package/$package.tar.xz" ]] || return 1
+    touch "$2"
+    echo download >> "$download_log"
+}
+unpack() {
+    [[ "$3" == silent && -f "$1" ]] || return 1
+    if [[ "$1" == "$2/$package.tar.xz" ]]; then
+        mkdir -p "$2/$package/shader_pack/"{Shaders,Textures}
+        touch "$2/$package/ReShade_Setup_6.8.0_Addon.exe"
+        printf x | tee "$2/$package/"{d3d8.dll,d3dcompiler_47.dll} >/dev/null
+    elif [[ "$1" == "$2/ReShade_Setup_6.8.0_Addon.exe" ]]; then
+        printf x | tee "$2/"ReShade{32,64}.{dll,json} >/dev/null
+        [[ "$fail_extract" != 1 ]]
+    else
+        return 1
+    fi
+}
+download_log="$2/downloads"
+fail_extract=1 pw_reshade_prepare_runtime "$runtime" && exit 1
+[[ ! -e "$runtime" && -z $(find "${runtime%/*}" -mindepth 1 -print) ]] || exit 2
+pw_reshade_prepare_runtime "$runtime" || exit 3
+pw_reshade_prepare_runtime "$runtime" || exit 4
+[[ $(wc -l < "$download_log") == 2 ]] || exit 5
+[[ -s "$runtime/ReShade64.json" && -d "$runtime/shader_pack/Textures" ]] || exit 6
+[[ ! -e "$runtime/ReShade_Setup_6.8.0_Addon.exe" ]] || exit 7
+'''
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", "build-aux/share/portproton/scripts/functions_helper", str(tmp_path)],
+        capture_output=True, text=True, check=False, env={"PATH": os.defpath},
+    )
+    assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
 
 
 def test_reshade_renodx_download_and_disable(tmp_path: Path) -> None:

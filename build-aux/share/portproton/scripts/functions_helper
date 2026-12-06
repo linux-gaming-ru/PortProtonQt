@@ -557,17 +557,12 @@ try_download () {
 }
 
 prepare_epic_wrapper () {
-    local expected_hash="1feb21e21e19cbb34e881791c8f2557769f59231e46850915d49a6d0c1ce4583"
     export PW_EPIC_WRAPPER_EXE="${PORT_WINE_TMP_PATH}/plugins${PW_PLUGINS_VER}/epic/EpicGamesLauncher.exe"
     if [[ ! -f "$PW_EPIC_WRAPPER_EXE" ]] ; then
-        create_new_dir "$(dirname "$PW_EPIC_WRAPPER_EXE")"
+        create_new_dir "$(dirname "$PW_EPIC_WRAPPER_EXE")" || return 1
         try_download \
-            "https://github.com/BananaWorks07/heroic-epic-integration/releases/download/v${PW_EPIC_WRAPPER_VER}/EpicGamesLauncher.exe" \
-            "$PW_EPIC_WRAPPER_EXE" no_mirror || return 1
-    fi
-    if [[ "$(sha256sum "$PW_EPIC_WRAPPER_EXE" | awk '{print $1}')" != "$expected_hash" ]] ; then
-        try_remove_file "$PW_EPIC_WRAPPER_EXE"
-        fatal "Epic launcher wrapper checksum verification failed"
+            "https://github.com/Castro-Fidel/PortWINE/releases/download/EGS_WRAPPER_${PW_EPIC_WRAPPER_VER}/EGS_WRAPPER_${PW_EPIC_WRAPPER_VER}.exe" \
+            "$PW_EPIC_WRAPPER_EXE" || return 1
     fi
 }
 
@@ -2657,11 +2652,33 @@ pw_specialk_sync_files () {
 
 }
 
+pw_reshade_prepare_runtime () (
+    local runtime="$1" package="ReShade_${PW_RESHADE_VER}_full" stage archive file
+    [[ -d "$runtime" ]] && return 0
+    create_new_dir "${runtime%/*}" || return 1
+    stage=$(mktemp -d "${runtime%/*}/.reshade.XXXXXX") || return 1
+    trap 'try_remove_dir "$stage"' EXIT
+    archive="$stage/$package.tar.xz"
+    try_download "https://github.com/Castro-Fidel/vulkan/releases/download/$package/$package.tar.xz" \
+        "$archive" || return 1
+    unpack "$archive" "$stage" silent || return 1
+    local extracted="$stage/$package" installer="$stage/$package/ReShade_Setup_${PW_RESHADE_VER}_Addon.exe"
+    [[ -f "$installer" ]] || return 1
+    unpack "$installer" "$extracted" silent || return 1
+    for file in ReShade{32,64}.{dll,json} d3dcompiler_47.dll d3d8.dll ; do
+        [[ -s "$extracted/$file" ]] || return 1
+    done
+    [[ -d "$extracted/shader_pack/Shaders" && -d "$extracted/shader_pack/Textures" ]] || return 1
+    try_remove_file "$installer" || return 1
+    mv -T -- "$extracted" "$runtime" || [[ -d "$runtime" ]]
+)
+
 pw_reshade_sync_files () {
     local root="${PW_PLUGINS_PATH}/reshade_windows" runtime detect arch dll highest ogl vulkan source
-    local manifest_reg package installed installed_arch installed_version extract_dir reshade_exe reshade_font font_win screenshot_path backup
+    local manifest_reg installed installed_arch installed_version reshade_exe reshade_font font_win screenshot_path backup
     local PATH_TO_GAME="${PATH_TO_GAME:-}"
-    runtime="$root/reshade/${PW_RESHADE_VER}_Addon"
+    local version="${PW_RESHADE_VER}_full"
+    runtime="$root/reshade/$version"
     reshade_exe="${PW_RESHADE_EXE:-$PW_EXE_FILE}"
     if [[ ! -f "$reshade_exe" ]] ; then
         print_warning "ReShade executable not found: $reshade_exe. Using $PW_EXE_FILE."
@@ -2679,44 +2696,8 @@ pw_reshade_sync_files () {
     if [[ -n "$PW_RESHADE_EXE" ]] ; then
         PATH_TO_GAME="$(dirname "$(realpath "$reshade_exe")")"
     fi
-    if [[ "$PW_USE_RESHADE" == 1 ]] \
-    && [[ ! -f "$runtime/ReShade32.dll" || ! -f "$runtime/ReShade32.json" \
-    || ! -f "$runtime/ReShade64.dll" || ! -f "$runtime/ReShade64.json" ]] ; then
-        try_download "https://reshade.me/downloads/ReShade_Setup_${PW_RESHADE_VER}_Addon.exe" \
-            "${PORT_DATA_PATH}/data/tmp/ReShade_Setup_${PW_RESHADE_VER}_Addon.exe"
-        create_new_dir "$runtime"
-        unpack "${PORT_DATA_PATH}/data/tmp/ReShade_Setup_${PW_RESHADE_VER}_Addon.exe" \
-            "$runtime" silent || fatal "Failed to extract ReShade."
-        try_remove_file "${PORT_DATA_PATH}/data/tmp/ReShade_Setup_${PW_RESHADE_VER}_Addon.exe"
-    fi
-    if [[ "$PW_USE_RESHADE" == 1 && ! -f "$root/d3dcompiler_47.dll" ]] ; then
-        try_download "https://github.com/itsOwen/LetMeReShade/releases/download/LetMeReShade_Binaries/d3dcompiler_47.dll" "$root/d3dcompiler_47.dll"
-    fi
-    if [[ "$PW_USE_RESHADE" == 1 && ! -f "$root/d3d8.dll" ]] ; then
-        try_download "https://github.com/crosire/d3d8to9/releases/download/v${PW_D3D8TO9_VER}/d3d8.dll" "$root/d3d8.dll"
-    fi
-    if [[ "$PW_USE_RESHADE" == 1 && ! -d "$root/shaders/Shaders" ]] ; then
-        try_remove_dir "$root/shaders"
-        create_new_dir "$root/shaders/Shaders"
-        create_new_dir "$root/shaders/Textures"
-        for package in reshade_shaders sweetfx_shaders immerse_shaders astrayfx_shaders prod80_shaders retroarch_shaders ; do
-            extract_dir="${PORT_DATA_PATH}/data/tmp/$package"
-            if [[ "$package" == immerse_shaders ]] ; then
-                try_download "https://github.com/martymcmodding/iMMERSE/archive/refs/heads/main.tar.gz" \
-                    "${PORT_DATA_PATH}/data/tmp/${package}.tar.gz"
-            else
-                try_download "https://github.com/itsOwen/LetMeReShade/releases/download/LetMeReShade_Binaries/${package}.tar.gz" \
-                    "${PORT_DATA_PATH}/data/tmp/${package}.tar.gz"
-            fi
-            try_remove_dir "$extract_dir"
-            create_new_dir "$extract_dir"
-            unpack "${PORT_DATA_PATH}/data/tmp/${package}.tar.gz" "$extract_dir" \
-                silent || fatal "Failed to extract $package."
-            find "$extract_dir" -type d -iname Shaders -exec cp -rf '{}/.' "$root/shaders/Shaders/" \;
-            find "$extract_dir" -type d -iname Textures -exec cp -rf '{}/.' "$root/shaders/Textures/" \;
-            try_remove_dir "$extract_dir"
-            try_remove_file "${PORT_DATA_PATH}/data/tmp/${package}.tar.gz"
-        done
+    if [[ "$PW_USE_RESHADE" == 1 ]] ; then
+        pw_reshade_prepare_runtime "$runtime" || fatal "Failed to prepare ReShade."
     fi
     if [[ "$PW_USE_RESHADE" == 1 && "$vulkan" == true ]] ; then
         dll="Vulkan${arch}"
@@ -2737,7 +2718,7 @@ pw_reshade_sync_files () {
     fi
     if [[ -f "$PATH_TO_GAME/reshade_version" ]] \
     && { [[ "$PW_USE_RESHADE" != 1 ]] \
-    || [[ "$(<"$PATH_TO_GAME/reshade_version")" != "${PW_RESHADE_VER}_Addon"$'\n'"$dll" ]]; } ; then
+    || [[ "$(<"$PATH_TO_GAME/reshade_version")" != "$version"$'\n'"$dll" ]]; } ; then
         installed_version=$(sed -n '1p' "$PATH_TO_GAME/reshade_version")
         installed=$(sed -n '2p' "$PATH_TO_GAME/reshade_version")
         if [[ "$installed" == Vulkan32 || "$installed" == Vulkan64 ]] ; then
@@ -2768,8 +2749,10 @@ pw_reshade_sync_files () {
         [[ -e "$PATH_TO_GAME/d3d8.dll.b" ]] \
             && mv -f "$PATH_TO_GAME/d3d8.dll.b" "$PATH_TO_GAME/d3d8.dll"
         [[ -L "$PATH_TO_GAME/ReShade_shaders" ]] && unlink "$PATH_TO_GAME/ReShade_shaders"
-        try_remove_file "$PATH_TO_GAME/ReShade.ini"
-        try_remove_file "$PATH_TO_GAME/ReShadePreset.ini"
+        if [[ "$PW_USE_RESHADE" != 1 || "$installed" != "$dll" ]] ; then
+            try_remove_file "$PATH_TO_GAME/ReShade.ini"
+            try_remove_file "$PATH_TO_GAME/ReShadePreset.ini"
+        fi
         try_remove_file "$PATH_TO_GAME/ReShade.log"
         try_remove_file "$PATH_TO_GAME/reshade_version"
     fi
@@ -2801,7 +2784,7 @@ pw_reshade_sync_files () {
     fi
     [[ "$PW_USE_RESHADE" != 1 ]] && return 0
     [[ -L "$PATH_TO_GAME/ReShade_shaders" ]] && unlink "$PATH_TO_GAME/ReShade_shaders"
-    try_force_link_dir "$root/shaders" "$PATH_TO_GAME/ReShade_shaders"
+    try_force_link_dir "$runtime/shader_pack" "$PATH_TO_GAME/ReShade_shaders"
     pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "GENERAL" "EffectSearchPaths" '.\\ReShade_shaders\\Shaders'
     pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "GENERAL" "TextureSearchPaths" '.\\ReShade_shaders\\Textures'
     if [[ -n "$PW_RESHADE_FONT" ]] ; then
@@ -2850,7 +2833,7 @@ pw_reshade_sync_files () {
             get_and_set_reg_file --add 'Software\Khronos\Vulkan\ImplicitLayers' "$manifest_reg" REG_DWORD 0 system
         fi
         var_winedlloverride_update "vulkan-1=n,b"
-        printf '%s\n%s\n' "${PW_RESHADE_VER}_Addon" "$dll" > "$PATH_TO_GAME/reshade_version"
+        printf '%s\n%s\n' "$version" "$dll" > "$PATH_TO_GAME/reshade_version"
         return 0
     fi
     [[ ! -f "$PATH_TO_GAME/reshade_version" \
@@ -2859,14 +2842,14 @@ pw_reshade_sync_files () {
     || $(readlink -f "$PATH_TO_GAME/$dll") != "$root/reshade/"* ) ]] \
         && mv -f "$PATH_TO_GAME/$dll" "$PATH_TO_GAME/${dll}.b"
     cp --remove-destination -T -- "$runtime/ReShade${arch}.dll" "$PATH_TO_GAME/$dll" || return 1
-    try_force_link_file "$root/d3dcompiler_47.dll" "$PATH_TO_GAME/d3dcompiler_47.dll"
+    try_force_link_file "$runtime/d3dcompiler_47.dll" "$PATH_TO_GAME/d3dcompiler_47.dll"
     var_winedlloverride_update "d3dcompiler_47=n;${dll%.*}=n,b"
     if [[ "$highest" == "DirectX 8" && "$dll" == d3d9.dll ]] ; then
         [[ -e "$PATH_TO_GAME/d3d8.dll" && ! -e "$PATH_TO_GAME/d3d8.dll.b" ]] && mv -f "$PATH_TO_GAME/d3d8.dll" "$PATH_TO_GAME/d3d8.dll.b"
-        try_force_link_file "$root/d3d8.dll" "$PATH_TO_GAME/d3d8.dll"
+        try_force_link_file "$runtime/d3d8.dll" "$PATH_TO_GAME/d3d8.dll"
         var_winedlloverride_update "d3d8=n,b"
     fi
-    printf '%s\n%s\n' "${PW_RESHADE_VER}_Addon" "$dll" > "$PATH_TO_GAME/reshade_version"
+    printf '%s\n%s\n' "$version" "$dll" > "$PATH_TO_GAME/reshade_version"
 }
 
 pw_prepare_gamescope_launch () {

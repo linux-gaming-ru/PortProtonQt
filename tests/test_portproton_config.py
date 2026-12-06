@@ -450,14 +450,14 @@ def test_reshade_repeated_link_does_not_create_nested_shaders(tmp_path: Path) ->
         encoding="utf-8",
     )
     link_function = helper.split("try_force_link_dir () {", 1)[1].split("\n}", 1)[0]
-    shaders = tmp_path / "shaders"
+    shaders = tmp_path / "shader_pack"
     shaders.mkdir()
     game = tmp_path / "game"
     game.mkdir()
     script = f'try_force_link_dir () {{{link_function}\n}}\n'
     link_call = helper.split('    [[ "$PW_USE_RESHADE" != 1 ]] && return 0', 1)[1]
     link_call = link_call.split('    pw_specialk_set_ini_value', 1)[0]
-    script += f'root="$1"\nPATH_TO_GAME="$2"\n{link_call * 2}'
+    script += f'runtime="$1"\nPATH_TO_GAME="$2"\n{link_call * 2}'
 
     subprocess.run(
         ["bash", "-c", script, "bash", str(tmp_path), str(game)],
@@ -465,7 +465,7 @@ def test_reshade_repeated_link_does_not_create_nested_shaders(tmp_path: Path) ->
     )
 
     assert (game / "ReShade_shaders").resolve() == shaders
-    assert not (shaders / "shaders").exists()
+    assert not (shaders / "shader_pack").exists()
 
 
 def test_reshade_disable_cleans_unreal_shipping_directory(tmp_path: Path) -> None:
