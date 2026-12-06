@@ -18,10 +18,9 @@ def test_gui_edit_db_only_creates_enabled_mangohud_config(
 ) -> None:
     enabled, user_conf, existing, expected = case
     helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
-    gui_body = helper.split("gui_edit_db () {", 1)[1].split(
-        "# Gamescope configuration and processing", 1,
+    block = helper.split('pw_init_mangohud_config () {', 1)[1].split(
+        '# Gamescope configuration and processing', 1,
     )[0]
-    block = gui_body.split('    edit_db_from_gui "${PW_EDIT_DB_FINAL_LIST[@]}"', 1)[1]
     ppdb = tmp_path / "game.exe.ppdb"
     ppdb.touch()
     script = '''

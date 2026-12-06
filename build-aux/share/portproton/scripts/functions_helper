@@ -4531,19 +4531,22 @@ gui_edit_db () {
 
     edit_db_from_gui "${PW_EDIT_DB_FINAL_LIST[@]}"
 
-    if [[ "${PW_MANGOHUD}" == "1" ]] \
-    && [[ "${PW_MANGOHUD_USER_CONF}" != "1" ]] \
-    && [[ -z "$MANGOHUD_CONFIG" ]] ; then
-        MONITOR_HEIGHT="$(echo "$PW_SCREEN_RESOLUTION" | awk -F'x' '{print $2}')"
-        MH_FONT_SIZE="font_size=$(( MONITOR_HEIGHT / 45 ))"
+    pw_init_mangohud_config
+}
 
-        if [[ -n "$MH_FONT_SIZE" ]]
-        then MANGOHUD_CONFIG="$DEFAULT_MANGOHUD_CONFIG,$MH_FONT_SIZE"
-        else MANGOHUD_CONFIG="$DEFAULT_MANGOHUD_CONFIG"
-        fi
-
-        edit_db_from_gui MANGOHUD_CONFIG
+pw_init_mangohud_config () {
+    if [[ "$PW_MANGOHUD" != "1" || "$PW_MANGOHUD_USER_CONF" == "1" || -n "$MANGOHUD_CONFIG" ]] ; then
+        return 0
     fi
+    local monitor_height
+    MANGOHUD_CONFIG="$DEFAULT_MANGOHUD_CONFIG"
+    if [[ "$PW_SCREEN_RESOLUTION" =~ ^[0-9]+x([0-9]{1,5})$ ]] ; then
+        monitor_height=$(( 10#${BASH_REMATCH[1]} / 45 ))
+        if (( monitor_height > 0 )) ; then
+            MANGOHUD_CONFIG+="${MANGOHUD_CONFIG:+,}font_size=$monitor_height"
+        fi
+    fi
+    edit_db_from_gui MANGOHUD_CONFIG
 }
 
 # Gamescope configuration and processing

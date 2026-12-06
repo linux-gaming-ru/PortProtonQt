@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QTableWidget,
 )
@@ -167,7 +168,7 @@ class SettingsInputMixin(InputMixin):
                             self.settings_dialog.show_virtual_keyboard(cell)
                             return
 
-                    if isinstance(focused, QLineEdit):
+                    if isinstance(focused, (QLineEdit, QPlainTextEdit)):
                         self.settings_dialog.show_virtual_keyboard(focused)
                         return
                     if self._is_current_settings_tool_tab():

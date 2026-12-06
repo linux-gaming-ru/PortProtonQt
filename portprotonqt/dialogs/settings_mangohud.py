@@ -4,18 +4,24 @@ import configparser
 import os
 import re
 import subprocess
+import sys
+import sysconfig
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtCore import Qt, QProcess
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTemporaryFile, QTimer, Qt
+from PySide6.QtGui import QHideEvent, QImage, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFormLayout,
     QGridLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -30,6 +36,7 @@ from portprotonqt.debug_utils import get_cached_vk_gpu_info
 from portprotonqt.custom_widgets import CustomComboBox
 from portprotonqt.localization import _
 from portprotonqt.logger import get_logger
+from portprotonqt.native_games import get_native_tool_paths
 
 logger = get_logger(__name__)
 
@@ -369,6 +376,149 @@ MANGOHUD_TOGGLE_DESCRIPTIONS = {
 }
 
 
+_MANGOHUD_OPENGL = 'libMangoHud_opengl.so'
+_PREVIEW_UPDATE_DELAY_MS = 200
+_RGB_BYTES_PER_PIXEL = 3
+_FPS_ONLY_COMPATIBLE_TOGGLES = frozenset({
+    'fps_only', 'fps_color_change', 'bicubic', 'engine_short_names', 'hide_fsr_sharpness',
+    'horizontal', 'horizontal_stretch', 'hud_compact', 'hud_no_margin', 'log_versioning',
+    'no_display', 'no_small_font', 'permit_upload', 'read_cfg', 'temp_fahrenheit',
+    'text_outline', 'trilinear', 'upload_logs',
+})
+
+
+class MangoHudPreview(QLabel):
+    """Show frames from a dedicated MangoHud OpenGL renderer."""
+
+    def __init__(self, parent: QWidget, size: int, render_size: int) -> None:
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setWordWrap(True)
+        self._render_size = max(size, render_size)
+        self._frames = bytearray()
+        self._config: QTemporaryFile | None = None
+        self._config_text: str | None = None
+        self.update_timer = QTimer(self)
+        self.update_timer.setSingleShot(True)
+        self.update_timer.setInterval(_PREVIEW_UPDATE_DELAY_MS)
+        self._renderer = QProcess(self)
+        self._renderer.readyReadStandardOutput.connect(self._read_frames)
+        self._renderer.finished.connect(self._preview_failed)
+        self._renderer.errorOccurred.connect(self._on_process_error)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.aboutToQuit.connect(self._shutdown)
+        self.hide()
+
+    def start(self, config: str, system_layers: bool) -> None:
+        """Toggle the preview without modifying the PPDB or parent environment."""
+        if self._config is not None:
+            self.stop()
+            return
+        if self._renderer.state() != QProcess.ProcessState.NotRunning:
+            return
+        self.show()
+        library = self._find_library(system_layers)
+        self._config = QTemporaryFile(self)
+        if not self._config.open():
+            self._preview_failed()
+            return
+        self.update_config(config)
+        if self._config is None:
+            return
+        env = QProcessEnvironment.systemEnvironment()
+        env.remove('MANGOHUD_CONFIG')
+        env.insert('MANGOHUD_CONFIGFILE', self._config.fileName())
+        self._renderer.setProcessEnvironment(env)
+        self.setText(_("Preview"))
+        self._renderer.start(sys.executable, [
+            '-m', 'portprotonqt.dialogs.mangohud_preview_renderer', library, str(self._render_size),
+        ])
+
+    @staticmethod
+    def _find_library(system_layers: bool) -> str:
+        if not system_layers and (plugins := get_native_tool_paths().get('plugins')):
+            portable = Path(plugins) / 'portable/lib/lib64' / _MANGOHUD_OPENGL
+            if portable.is_file():
+                return str(portable)
+        multiarch = sysconfig.get_config_var('MULTIARCH') or ''
+        for root in (Path('/usr/lib') / multiarch, Path('/usr/lib64'), Path('/usr/lib')):
+            candidate = root / 'mangohud' / _MANGOHUD_OPENGL
+            if candidate.is_file():
+                return str(candidate)
+        return _MANGOHUD_OPENGL
+
+    def schedule_update(self) -> None:
+        if self._config is not None:
+            self.update_timer.start()
+
+    def update_config(self, config: str) -> None:
+        if self._config is None or config == self._config_text:
+            return
+        data = config.encode('utf-8')
+        if (not self._config.seek(0) or self._config.write(data) != len(data)
+                or not self._config.resize(len(data)) or not self._config.flush()):
+            logger.warning('Could not write MangoHud preview config: %s', self._config.errorString())
+            self._preview_failed()
+            return
+        self._config_text = config
+
+    def _read_frames(self) -> None:
+        chunk = bytes(self._renderer.readAllStandardOutput().data())
+        if self._config is None:
+            return
+        self._frames.extend(chunk)
+        size = self._render_size
+        stride = size * _RGB_BYTES_PER_PIXEL
+        frame_size = stride * size
+        complete = len(self._frames) // frame_size * frame_size
+        if complete:
+            frame = bytes(self._frames[complete - frame_size:complete])
+            del self._frames[:complete]
+            image = QImage(frame, size, size, stride, QImage.Format.Format_RGB888)
+            scaled = image.mirrored(False, True).scaled(
+                self.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation,
+            )
+            self.setPixmap(QPixmap.fromImage(scaled))
+
+    def _on_process_error(self, error: QProcess.ProcessError) -> None:
+        if error == QProcess.ProcessError.FailedToStart:
+            self._preview_failed()
+
+    def _preview_failed(self) -> None:
+        if self._config is None:
+            return
+        detail = bytes(self._renderer.readAllStandardError().data()).decode(errors='replace').strip()
+        logger.warning('MangoHud preview failed: %s %s', self._renderer.errorString(), detail)
+        self.stop()
+        self.setText(_("Failed to run preview."))
+        self.show()
+
+    def stop(self) -> None:
+        self.update_timer.stop()
+        config, self._config = self._config, None
+        self._config_text = None
+        if self._renderer.state() != QProcess.ProcessState.NotRunning:
+            self._renderer.kill()
+        if config is not None:
+            config.remove()
+            config.deleteLater()
+        self._frames.clear()
+        self.clear()
+        self.hide()
+
+    def _shutdown(self) -> None:
+        self.stop()
+        if self._renderer.state() != QProcess.ProcessState.NotRunning:
+            self._renderer.waitForFinished()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        if self._config is not None:
+            self.stop()
+        super().hideEvent(event)
+
+
 class MangoHudSettingsMixin:
     """Mixin with MangoHud settings UI and serialization logic."""
     theme: Any
@@ -380,9 +530,7 @@ class MangoHudSettingsMixin:
     show_gamepad_tooltip: Any
     register_gamepad_tooltip: Any
     show_registered_gamepad_tooltip: Any
-    start_sh: list[str] | None
-    _get_process_args: Any
-    sender: Any
+    mangohud_preview: MangoHudPreview | None
 
     def init_mangohud_state(self):
         self.mangohud_widgets = {}
@@ -403,6 +551,7 @@ class MangoHudSettingsMixin:
         self.mangohud_extra_group = None
         self.mangohud_action_buttons = []
         self.mangohud_preset_buttons = []
+        self.mangohud_preview = None
 
     def setup_mangohud_tab(self):
         """Create MangoHud tab widgets."""
@@ -427,7 +576,23 @@ class MangoHudSettingsMixin:
 
         scroll.setWidget(container)
 
-        self.mangohud_tab_layout.addWidget(scroll)
+        preview = MangoHudPreview(
+            self.mangohud_tab, self.theme.mangoHudPreviewSize, self.theme.mangoHudPreviewRenderSize,
+        )
+        self.mangohud_preview = preview
+        preview.update_timer.timeout.connect(self._refresh_mangohud_preview)
+        for widget in self.mangohud_widgets.values():
+            if isinstance(widget, QLineEdit):
+                widget.textChanged.connect(preview.schedule_update)
+            else:
+                widget.currentIndexChanged.connect(preview.schedule_update)
+        for checkbox in (*self.mangohud_toggle_widgets.values(), *self.mangohud_fps_widgets.values()):
+            checkbox.toggled.connect(preview.schedule_update)
+        self.mangohud_extra_edit.textChanged.connect(preview.schedule_update)
+        row = QHBoxLayout()
+        row.addWidget(scroll, 1)
+        row.addWidget(preview, alignment=Qt.AlignmentFlag.AlignTop)
+        self.mangohud_tab_layout.addLayout(row)
 
     def _add_mangohud_values_group(self, parent_layout):
         """Add MangoHud value controls."""
@@ -768,11 +933,14 @@ class MangoHudSettingsMixin:
         label = QLabel(_("Additional comma-separated MangoHud options not covered by the GUI."))
         label.setWordWrap(True)
         layout.addWidget(label)
-        self.mangohud_extra_edit = QLineEdit()
+        self.mangohud_extra_edit = QPlainTextEdit()
         self.mangohud_extra_edit.setPlaceholderText(_("Example: battery,gpu_junction_temp,fps_color=39f900"))
+        self.mangohud_extra_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.mangohud_extra_edit.setTabChangesFocus(True)
+        self.mangohud_extra_edit.setFixedHeight(self.theme.mangoHudExtraEditorHeight)
         self.mangohud_extra_edit.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.mangohud_extra_edit.installEventFilter(cast(QWidget, self))
-        self.mangohud_extra_edit.setStyleSheet(self.theme.ADDGAME_INPUT_STYLE)
+        self.mangohud_extra_edit.setStyleSheet(self.theme.MANGOHUD_EXTRA_INPUT_STYLE)
         layout.addWidget(self.mangohud_extra_edit)
         parent_layout.addWidget(group)
 
@@ -893,7 +1061,7 @@ class MangoHudSettingsMixin:
             checkbox.setChecked(fps in fps_limit_values)
 
         self.mangohud_hidden_extra_tokens = hidden_raw_tokens
-        self.mangohud_extra_edit.setText(', '.join(visible_raw_tokens))
+        self.mangohud_extra_edit.setPlainText(', '.join(visible_raw_tokens))
         self.mangohud_original_values = {
             'MANGOHUD_CONFIG': self.current_settings.get('MANGOHUD_CONFIG', ''),
             'FPS_LIMIT': self.current_settings.get('FPS_LIMIT', ''),
@@ -940,6 +1108,8 @@ class MangoHudSettingsMixin:
             button.setVisible(config_visible)
         for button in self.mangohud_action_buttons:
             button.setVisible(config_visible)
+        if not config_visible and self.mangohud_preview is not None:
+            self.mangohud_preview.stop()
 
     def toggle_mangohud_enable(self):
         """Toggle PW_MANGOHUD setting."""
@@ -998,10 +1168,19 @@ class MangoHudSettingsMixin:
             logger.warning("Failed to save custom MangoHud preset: %s", e)
             QMessageBox.warning(cast(QWidget, self), _("Error"), _("Failed to save custom preset."))
 
-    def write_system_mangohud_config(self) -> None:
-        """Write current MangoHud env config as system MangoHud.conf."""
-        config_text = self._build_mangohud_config()
-        parsed_config, raw_tokens = self._parse_mangohud_config(config_text)
+    def _mangohud_config_file_text(self, preview: bool = False) -> str:
+        parsed_config, raw_tokens = self._parse_mangohud_config(self._build_mangohud_config())
+        if preview and self._mangohud_bool_value(parsed_config.get('fps_only'), False):
+            enabled = {key for key, _label in MANGOHUD_TOGGLE_SPECS
+                       if self._mangohud_bool_value(parsed_config.get(key), False)}
+            raw = dict(self._split_mangohud_token(token) for token in raw_tokens)
+            extra_metrics = any(self._mangohud_bool_value(raw.get(key), False)
+                                for key in ('cpu_stats', 'gpu_stats', 'frame_timing'))
+            if enabled - _FPS_ONLY_COMPATIBLE_TOGGLES or extra_metrics:
+                # MangoHud keeps a narrow viewport when fps_only is combined with other metrics.
+                del parsed_config['fps_only']
+                if 'fps' not in raw:
+                    raw_tokens.append('fps')
         lines = []
 
         for key, value in parsed_config.items():
@@ -1014,15 +1193,17 @@ class MangoHudSettingsMixin:
                 lines.append(f"{key}={line_value}")
 
         lines.extend(raw_tokens)
+        return '\n'.join(lines) + '\n'
 
+    def write_system_mangohud_config(self) -> None:
+        """Write current MangoHud env config as system MangoHud.conf."""
         config_dir = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "MangoHud"
         config_path = config_dir / "MangoHud.conf"
 
         try:
             config_dir.mkdir(parents=True, exist_ok=True)
             with open(config_path, 'w', encoding='utf-8') as file:
-                file.write("\n".join(lines))
-                file.write("\n")
+                file.write(self._mangohud_config_file_text())
             logger.info("MangoHud system config saved: %s", config_path)
             QMessageBox.information(
                 cast(QWidget, self),
@@ -1038,34 +1219,16 @@ class MangoHudSettingsMixin:
             )
 
     def start_mangohud_preview(self) -> None:
-        """Start MangoHud preview using vkcube via PortProton CLI."""
-        if not self.start_sh:
-            logger.error("PortProton start command not found")
-            return
+        """Toggle the preview using the form populated from the game settings."""
+        if self.mangohud_preview is not None:
+            self.mangohud_preview.start(
+                self._mangohud_config_file_text(preview=True),
+                self.current_settings.get('PW_USE_SYSTEM_VK_LAYERS') == '1',
+            )
 
-        config_text = self._build_mangohud_config()
-
-        process = QProcess(cast(QWidget, self))
-        process.finished.connect(self._on_mangohud_preview_finished)
-        process_args = ["cli", "--mangohud-preview", config_text]
-        args = self._get_process_args(process_args)
-        process.start(args[0], args[1:])
-        if not process.waitForStarted(5000):
-            QMessageBox.warning(cast(QWidget, self), _("Error"), _("Failed to run preview."))
-
-    def _on_mangohud_preview_finished(self, exit_code: int, exit_status: QProcess.ExitStatus) -> None:
-        """Show error if MangoHud preview process fails."""
-        if exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
-            return
-        # vkcube/mangoapp may exit with SIGSEGV (139) on manual window close.
-        if exit_code == 139:
-            logger.info("MangoHud preview closed by user (exit code 139).")
-            return
-        process = cast(QProcess, self.sender())
-        error_output = bytes(process.readAllStandardError().data()).decode('utf-8', 'ignore')
-        if error_output:
-            logger.warning("MangoHud preview failed: %s", error_output.strip())
-        QMessageBox.warning(cast(QWidget, self), _("Error"), _("Failed to run preview."))
+    def _refresh_mangohud_preview(self) -> None:
+        if self.mangohud_preview is not None:
+            self.mangohud_preview.update_config(self._mangohud_config_file_text(preview=True))
 
     def _load_custom_mangohud_preset(self):
         """Load custom MangoHud preset from config file."""
@@ -1110,7 +1273,9 @@ class MangoHudSettingsMixin:
             checkbox.setChecked(fps in fps_values)
 
         self.mangohud_hidden_extra_tokens = hidden_raw_tokens
-        self.mangohud_extra_edit.setText(', '.join(visible_raw_tokens))
+        self.mangohud_extra_edit.setPlainText(', '.join(visible_raw_tokens))
+        if self.mangohud_preview is not None:
+            self.mangohud_preview.schedule_update()
 
     def _split_mangohud_extra_tokens(self, raw_tokens):
         """Split hidden MangoHud extra tokens from visible ones."""
@@ -1229,7 +1394,9 @@ class MangoHudSettingsMixin:
                 tokens.append('show_fps_limit')
             tokens.append(f'fps_limit={fps_limit}')
 
-        extra_text = self.mangohud_extra_edit.text().strip(' ,')
+        extra_text = ','.join(
+            line.strip(' ,\t') for line in self.mangohud_extra_edit.toPlainText().splitlines() if line.strip(' ,\t')
+        )
         if extra_text:
             tokens.append(extra_text)
         if self.mangohud_hidden_extra_tokens:

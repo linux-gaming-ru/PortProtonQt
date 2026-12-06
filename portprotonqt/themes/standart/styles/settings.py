@@ -1,5 +1,19 @@
 from .constants import *
 
+MANGOHUD_EXTRA_INPUT_STYLE = f"""
+    QPlainTextEdit {{
+        background: {color_surface};
+        border: {border_medium} transparent;
+        border-radius: {border_radius_small};
+        color: {color_text};
+        font-family: '{font_family}';
+        font-size: {font_size_normal};
+    }}
+    QPlainTextEdit:hover, QPlainTextEdit:focus {{
+        border: {border_medium} {color_accent};
+    }}
+"""
+
 SETTINGS_DESCRIPTION_HTML = (
     f'<span style="color: {color_disabled_text}; font-size: {font_size_value};">'
     '{description}</span>'

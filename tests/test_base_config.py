@@ -200,6 +200,7 @@ def test_horizontal_card_orientation_uses_theme_until_overridden(tmp_path: Path)
     ("c", False, "en"),
     ("C.UTF-8", False, "en"),
     ("POSIX", False, "en"),
+    ("en_US_POSIX", False, "en"),
     ("unknown", False, "en"),
     ("ru_RU", True, "en"),
 ])
