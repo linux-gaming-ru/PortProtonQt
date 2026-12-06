@@ -184,13 +184,16 @@ def test_appimage_update_worker_runs_update(
     assert available == [("Repo changelog", "")]
 
 
+@pytest.mark.parametrize("arch", ["x86_64", "aarch64"])
 def test_appimage_update_worker_uses_github_mirror(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    arch: str,
 ) -> None:
     appimage = tmp_path / "PortProtonQt.AppImage"
     appimage.write_text("", encoding="utf-8")
     monkeypatch.setenv("APPIMAGE", str(appimage))
+    monkeypatch.setenv("APPIMAGE_ARCH", arch)
     monkeypatch.setattr(
         portproton_api,
         "get_user_conf_setting",
@@ -223,16 +226,9 @@ def test_appimage_update_worker_uses_github_mirror(
     )
     worker.run()
 
-    assert calls == [
-        [
-            "/tool",
-            "-j",
-            "-u",
-            appimage_updater.GITHUB_UPDATE_INFO,
-            str(appimage),
-        ],
-    ]
-    assert available == [("Repo changelog", appimage_updater.GITHUB_UPDATE_INFO)]
+    update_info = f"gh-releases-zsync|linux-gaming-ru|PortProtonQt|latest|*{arch}.AppImage.zsync"
+    assert calls == [["/tool", "-j", "-u", update_info, str(appimage)]]
+    assert available == [("Repo changelog", update_info)]
 
 
 @pytest.mark.parametrize("exited_before_read", [False, True])

@@ -2,6 +2,15 @@
 
 set -eu
 
+# The emulated action sources this script from the checkout root.
+if [ -f .appimage-build-args ]; then
+    set --
+    while IFS= read -r arg; do
+        set -- "$@" "$arg"
+    done < .appimage-build-args
+    cd build-aux/AppImage
+fi
+
 # Initialize variables
 LOCAL_MODE=false
 BRANCH="main"
@@ -80,7 +89,11 @@ sed -i -e 's/(( ${#arch\[@\]} != $(printf "%s\\n" ${arch\[@\]} | sort -u | wc -l
 echo "Tweak pacman..."
 echo "---------------------------------------------------------------"
 pacman-key --init
-pacman -S --noconfirm archlinux-keyring
+if [ "$ARCH" = aarch64 ]; then
+    pacman -S --noconfirm archlinuxarm-keyring
+else
+    pacman -S --noconfirm archlinux-keyring
+fi
 
 # Disable locale noextract
 sed -i -E 's@[[:space:]]*usr/share/locale/\*@@g; s@[[:space:]]+@ @g; s@[[:space:]]+$@@' /etc/pacman.conf
