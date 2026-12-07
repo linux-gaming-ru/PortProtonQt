@@ -67,6 +67,21 @@ export PW_LOG_FILE="${PORT_DATA_PATH}/PortProton.log"
 # shellcheck source=/dev/null
 source "$PORT_SCRIPTS_PATH/functions_helper"
 
+if [[ "${1:-}" == "cli" && "${2:-}" == "--wine-session-tool" ]] ; then
+    session_unavailable_status=2
+    session_wait_seconds=30
+    [[ -n "${4:-}" && -n "${5:-}" ]] && session_wait_seconds=1
+    if pw_session_tool "${3:-}" "$session_wait_seconds" ; then
+        exit 0
+    else
+        session_tool_status=$?
+    fi
+    if [[ "$session_tool_status" != "$session_unavailable_status" || -z "${4:-}" || -z "${5:-}" ]] ; then
+        python_module dbus_tools notify -i error "Wine" "Failed to start Wine tool: ${3:-}" &>/dev/null
+        exit 1
+    fi
+fi
+
 export PORT_WINE_TMP_PATH="${PORT_DATA_PATH}/data/tmp"
 create_new_dir "$PORT_WINE_TMP_PATH"
 rm -f "$PORT_WINE_TMP_PATH"/*.{exe,msi,tar}*
@@ -79,6 +94,9 @@ else
 fi
 
 export PW_START_PID="$$"
+
+# shellcheck source=/dev/null
+source "${PORT_SCRIPTS_PATH}/var"
 
 read -r -a pw_full_command_line <<< "$0 $*"
 export pw_full_command_line
@@ -107,7 +125,13 @@ if [[ "${1:-}" == file://* ]] ; then
     set -- "${pw_file_path}" "${@:2}"
 fi
 
-if [[ "${1,,}" =~ \.ppack$ ]] ; then
+unset PW_STEAMPLAY_URI PW_STEAMPLAY_WORKDIR
+if [[ -n "${STEAM_COMPAT_DATA_PATH:-}" && "${1,,}" != file://* ]] \
+&& [[ "$1" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]] ; then
+    PW_STEAMPLAY_URI="$1"
+    PW_STEAMPLAY_WORKDIR="$PWD"
+    PW_EXE_FILE=""
+elif [[ "${1,,}" =~ \.ppack$ ]] ; then
     export PW_NO_RESTART_PPDB="1"
     export PW_DISABLED_CREATE_DB="1"
     PW_EXE_FILE="$1"
@@ -126,8 +150,15 @@ elif [[ "$1" =~ ^--(debug|launch|edit-db)$ && "${2,,}" =~ \.(exe|bat|cmd|msi|reg
     elif [[ -f "$OLDPWD/$2" ]] ; then
         PW_EXE_FILE="$(realpath -s "$OLDPWD/$2")"
     fi
+elif [[ "$1" == "--epic-wrapper" && "${2,,}" =~ \.exe$ ]] ; then
+    prepare_epic_wrapper || fatal "Failed to prepare Epic launcher wrapper"
+    PW_EXE_FILE="$(realpath -s "$2")"
 fi
 export PW_EXE_FILE
+
+if [[ -n "${STEAM_COMPAT_DATA_PATH:-}" && "${PW_EXE_FILE##*/}" == iscriptevaluator.exe ]] ; then
+    PW_STEAMPLAY_WORKDIR="$PWD"
+fi
 
 # HOTFIX - ModernWarships
 if echo "$PW_EXE_FILE" | grep ModernWarships &>/dev/null \
@@ -171,9 +202,6 @@ export PW_VULKAN_DIR="${PORT_WINE_TMP_PATH}/VULKAN"
 create_new_dir "${PW_VULKAN_DIR}"
 
 cd "${PORT_SCRIPTS_PATH}" || fatal "Scripts directory not found: ${PORT_SCRIPTS_PATH}"
-
-# shellcheck source=/dev/null
-source "${PORT_SCRIPTS_PATH}/var"
 # HACK: Avoid inheriting a system scripts cwd in pressure-vessel.
 cd "${XDG_DATA_HOME:-$HOME}" || fatal "Data directory not found: ${XDG_DATA_HOME:-$HOME}"
 
@@ -198,10 +226,11 @@ try_remove_file "${PW_TMPFS_PATH}/update_pfx_log"
 [[ ! -f "$PORT_WINE_TMP_PATH/statistics" ]] && touch "$PORT_WINE_TMP_PATH/statistics"
 
 if [[ -n "${STEAM_COMPAT_DATA_PATH:-}" ]]; then
-    steamplay_launch "${@:2}"
-    exit
+    export PW_STEAMPLAY="1"
+    export WINEPREFIX="${STEAM_COMPAT_DATA_PATH}/pfx"
+else
+    unset WINEPREFIX
 fi
-unset WINEPREFIX
 
 # choose mirror
 if [[ -z "$MIRROR" ]] \
@@ -280,11 +309,7 @@ case "$1" in
 --show-ppdb                                         Show the content of .ppdb file for specified .exe file
 --backup-prefix                                     Backup specified prefix to a file
 --restore-prefix                                    Restore prefix from backup file
---winefile                                          Open wine file explorer, requires WINE version and prefix name
---winecfg                                           Open wine configuration, requires WINE version and prefix name
---winecmd                                           Open wine command prompt, requires WINE version and prefix name
---winereg                                           Open wine registry editor, requires WINE version and prefix name
---wine_uninstaller                                  Open wine uninstaller, requires WINE version and prefix name
+--wine-session-tool                                 Open a Wine tool in the current session, or use optional WINE and prefix
 --winetricks-list-all                               List winetricks DLLs, fonts, and settings
 --winetricks-install                                Install winetricks items, requires WINE version and prefix name
 --clear_pfx                                         Clear specified prefix, requires WINE version and prefix name
@@ -300,7 +325,7 @@ Usage examples:
   portproton cli --del-user-conf PW_MANGOHUD
   portproton cli --backup-prefix DEFAULT /path/to/backup/directory
   portproton cli --restore-prefix /path/to/backup/file.ppack
-  portproton cli --winecfg WINE_LG DEFAULT
+  portproton cli --wine-session-tool winecfg WINE_LG DEFAULT
   portproton cli --winetricks-list-all WINE_LG DEFAULT
   portproton cli --winetricks-install WINE_LG DEFAULT --no-force corefonts
   portproton cli --mangohud-preview \"fps,frametime,cpu_temp,gpu_temp\"
@@ -468,37 +493,21 @@ Usage examples:
         pw_unpack_prefix "$2"
         exit $?
         ;;
-    --winefile)
-        get_wine_and_pfx "$2" "$3"
+    --wine-session-tool)
+        tool="$2"
+        case "$tool" in
+            winefile|taskmgr|winecfg|regedit|cmd|uninstaller) ;;
+            *) print_error "Unsupported Wine tool: $tool" ; exit 1 ;;
+        esac
+        get_wine_and_pfx "$3" "$4"
         start_portproton
-        pw_run winefile
-        stop_portproton
-        ;;
-    --winecfg)
-        get_wine_and_pfx "$2" "$3"
-        start_portproton
-        export GST_PLUGIN_SYSTEM_PATH_1_0=""
-        pw_run winecfg
-        stop_portproton
-        ;;
-    --winecmd)
-        get_wine_and_pfx "$2" "$3"
-        start_portproton
-        cd "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c" || fatal "Prefix drive_c directory not found"
-        PW_USE_TERMINAL=1 pw_run cmd
-        stop_portproton
-        ;;
-    --winereg)
-        get_wine_and_pfx "$2" "$3"
-        start_portproton
-        export GST_PLUGIN_SYSTEM_PATH_1_0=""
-        pw_run regedit
-        stop_portproton
-        ;;
-    --wine_uninstaller)
-        get_wine_and_pfx "$2" "$3"
-        start_portproton
-        pw_run uninstaller
+        [[ "$tool" == winecfg || "$tool" == regedit ]] && export GST_PLUGIN_SYSTEM_PATH_1_0=""
+        if [[ "$tool" == cmd ]] ; then
+            cd "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c" || fatal "Prefix drive_c directory not found"
+            PW_USE_TERMINAL=1 pw_run "$tool"
+        else
+            pw_run "$tool"
+        fi
         stop_portproton
         ;;
     --winetricks-list-all)
@@ -586,7 +595,15 @@ Usage examples:
         exit 0
         ;;
     --launch)
-        portwine_launch
+        if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+            portwine_launch "${@:3}"
+        else
+            portwine_launch
+        fi
+        stop_portproton
+        ;;
+    --epic-wrapper)
+        portwine_launch "${@:3}"
         stop_portproton
         ;;
     --stop)
@@ -599,12 +616,14 @@ Usage examples:
         stop_portproton
         ;;
     *)
-        if [[ -f "$PW_EXE_FILE" ]] ; then
+        if [[ "${PW_STEAMPLAY:-}" == "1" ]] && [[ -n "${PW_STEAMPLAY_URI:-}" || -f "$PW_EXE_FILE" ]] ; then
+            portwine_launch "${@:2}"
+        elif [[ -f "$PW_EXE_FILE" ]] ; then
             portwine_launch
-            stop_portproton
         else
             fatal "File not found: $PW_EXE_FILE"
         fi
+        stop_portproton
         ;;
 esac
 

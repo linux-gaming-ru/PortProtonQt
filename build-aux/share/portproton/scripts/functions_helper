@@ -556,6 +556,16 @@ try_download () {
     return 0
 }
 
+prepare_epic_wrapper () {
+    export PW_EPIC_WRAPPER_EXE="${PORT_WINE_TMP_PATH}/plugins${PW_PLUGINS_VER}/epic/EpicGamesLauncher.exe"
+    if [[ ! -f "$PW_EPIC_WRAPPER_EXE" ]] ; then
+        create_new_dir "$(dirname "$PW_EPIC_WRAPPER_EXE")" || return 1
+        try_download \
+            "https://github.com/Castro-Fidel/PortWINE/releases/download/EGS_WRAPPER_${PW_EPIC_WRAPPER_VER}/EGS_WRAPPER_${PW_EPIC_WRAPPER_VER}.exe" \
+            "$PW_EPIC_WRAPPER_EXE" || return 1
+    fi
+}
+
 var_winedlloverride_update () {
     export WINEDLLOVERRIDES="${1}${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
 }
@@ -614,6 +624,20 @@ check_wayland_session () {
     fi
 }
 export -f check_wayland_session
+
+check_arm () {
+    if [[ -n "$ARM_IN_USE" ]]
+    then [[ "$ARM_IN_USE" == 1 ]] && return 0 || return 1
+    fi
+    if [[ "$(uname -m)" =~ ^(aarch64|arm64)$ ]] ; then
+        export ARM_IN_USE=1
+        return 0
+    else
+        export ARM_IN_USE=0
+        return 1
+    fi
+}
+export -f check_arm
 
 check_flatpak () {
     if [[ -n "$FLATPAK_IN_USE" ]]
@@ -915,6 +939,12 @@ create_name_desktop () {
 }
 
 get_and_set_reg_file () {
+    # Proton creates the Steam prefix on its first launch.
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] \
+    && [[ ! -f "${WINEPREFIX}/system.reg" || ! -f "${WINEPREFIX}/user.reg" ]] ; then
+        return 0
+    fi
+
     local name_block name_for_find find_block find_file find_line count name_for_new_block name_for_find_old
     local line_reg find_number_line find_check_file name_for_set name_type_reg name_fatal name_add_or_del
     name_add_or_del=$1
@@ -943,13 +973,13 @@ get_and_set_reg_file () {
     esac
     name_block=${name_block//\\/\\\\\\\\}
     if [[ -n $name_for_new_block ]] ; then
-        find_block=$(grep -n "\[$name_block\]" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/$name_for_new_block.reg")
+        find_block=$(grep -n "\[$name_block\]" "${WINEPREFIX}/$name_for_new_block.reg")
     else
-        find_block=$(grep -n "\[$name_block\]" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/"*.reg)
+        find_block=$(grep -n "\[$name_block\]" "${WINEPREFIX}/"*.reg)
     fi
     if [[ -n $find_block ]] ; then
         if [[ -n $name_for_new_block ]] ; then
-            find_file="${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/$name_for_new_block.reg"
+            find_file="${WINEPREFIX}/$name_for_new_block.reg"
             find_line=${find_block//:*/}
         else
             find_file=${find_block//:*/}
@@ -974,8 +1004,8 @@ get_and_set_reg_file () {
     if [[ $name_add_or_del == --add ]] ; then
         if [[ -z $find_block ]] ; then
             if [[ -n $name_for_new_block ]] ; then
-                sed -i '$a\\n'\["$name_block"\] "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/$name_for_new_block.reg"
-                find_file="${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/$name_for_new_block.reg"
+                sed -i '$a\\n'\["$name_block"\] "${WINEPREFIX}/$name_for_new_block.reg"
+                find_file="${WINEPREFIX}/$name_for_new_block.reg"
                 find_line=$(wc -l "$find_file" | awk -F" " '{print $1}')
                 find_line=$(( find_line - 1 ))
             else
@@ -1140,7 +1170,12 @@ init_wine_ver () {
             export WINEDIR="${WINEDIR}/files"
         fi
 
-        if [[ "$PW_USE_WOW64" == "1" ]] \
+        if [[ -d "${WINEDIR}/bin-arm64" ]]
+        then
+            export WINE="${WINEDIR}/bin-arm64/wine"
+            export WINELOADER="${WINEDIR}/bin-arm64/wine"
+            export WINESERVER="${WINEDIR}/bin-arm64/wineserver"
+        elif [[ "$PW_USE_WOW64" == "1" ]] \
         && [[ -d "${WINEDIR}/bin-wow64" ]]
         then
             print_warning "wine wow64 mode in use!"
@@ -1186,7 +1221,9 @@ init_wine_ver () {
 
     if ! check_flatpak ; then
         WINE_LIBRARY_PATH="${WINEDIR}/lib"
-        if [[ -d "${WINEDIR}/lib64/gstreamer-1.0" ]]
+        if [[ -d "${WINEDIR}/lib/aarch64-linux-gnu" ]]
+        then WINE_LIBRARY_PATH+=":${WINEDIR}/lib/aarch64-linux-gnu:${WINEDIR}/lib/x86_64-linux-gnu:${WINEDIR}/lib/i386-linux-gnu"
+        elif [[ -d "${WINEDIR}/lib64/gstreamer-1.0" ]]
         then WINE_LIBRARY_PATH+=":${WINEDIR}/lib64"
         elif [[ -d "${WINEDIR}/lib/x86_64-linux-gnu" ]]
         then WINE_LIBRARY_PATH+=":${WINEDIR}/lib/x86_64-linux-gnu:${WINEDIR}/lib/i386-linux-gnu"
@@ -1199,10 +1236,36 @@ init_wine_ver () {
     if  [[ -d "${WINEDIR}"/share/espeak-ng-data ]] ; then
         export ESPEAK_DATA_PATH="${WINEDIR}"/share/
     fi
+    if [[ -f "${WINEDIR}/share/fex-emu/Config.json" ]] \
+    && [[ -f "${WINEDIR}/lib/wine/aarch64-unix/libwow64fex.so" ]]
+    then
+        export FEX_APP_CONFIG="${FEX_APP_CONFIG:-${WINEDIR}/share/fex-emu/Config.json}"
+        export FEX_APP_CONFIG_LOCATION="${FEX_APP_CONFIG_LOCATION:-${WINEDIR}/share/fex-emu}"
+    fi
+
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+        if [[ -x "${STEAM_COMPAT_TOOL_PATHS%%:*}/proton" ]] ; then
+            PROTON_RUNNER="${STEAM_COMPAT_TOOL_PATHS%%:*}/proton"
+        elif [[ "${PW_WINE_USE:-}" = /* && -x "${PW_WINE_USE}/proton" ]] ; then
+            PROTON_RUNNER="${PW_WINE_USE}/proton"
+        elif [[ -x "${PORT_DATA_PATH}/data/dist/${PW_WINE_USE^^}/proton" ]] ; then
+            PROTON_RUNNER="${PORT_DATA_PATH}/data/dist/${PW_WINE_USE^^}/proton"
+        elif [[ -x "${WINEDIR}/proton" ]] ; then
+            PROTON_RUNNER="${WINEDIR}/proton"
+        elif [[ -x "${WINEDIR%/files}/proton" ]] ; then
+            PROTON_RUNNER="${WINEDIR%/files}/proton"
+        else
+            fatal "$PW_WINE_USE not found!"
+        fi
+        export PROTON_RUNNER
+    fi
     return 0
 }
 
 pw_init_runtime () {
+    if check_arm ; then
+        export PW_USE_RUNTIME="0"
+    fi
     if [[ ! -f "${PW_WINELIB}/runtime/files/bin/vkcube" ]] \
     || [[ ! -f "${PW_WINELIB}/pressure-vessel/bin/pressure-vessel-wrap" ]]
     then
@@ -1211,7 +1274,11 @@ pw_init_runtime () {
     if [[ "$PW_USE_RUNTIME" != "1" ]] \
     || [[ "$PW_WINE_USE" == "USE_SYSTEM_WINE" ]]
     then
-        export PW_LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
+        if check_arm ; then
+            export PW_LD_LIBRARY_PATH="${LD_LIBRARY_PATH}"
+        else
+            export PW_LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
+        fi
         export PW_VK_LAYER_PATH="${PW_PLUGINS_PATH}/portable/share/vulkan/implicit_layer.d"
         if [[ -z "$PW_TERM" ]] ; then
             export PW_TERM="env LD_LIBRARY_PATH=\"${PW_LD_LIBRARY_PATH}\" ${PORTPROTONQT_PYTHON:-python3} -m portprotonqt.scripts_utils.easyterm -e"
@@ -1244,7 +1311,13 @@ ${nvidia_lib32_path}"
     PW_PV_OVERRIDES="/usr/lib/pressure-vessel/overrides/lib"
 
     if ! check_flatpak; then
-      export PW_LD_LIBRARY_PATH="\
+        if check_arm ; then
+            export PW_LD_LIBRARY_PATH="\
+${PW_PV_OVERRIDES}/aarch64-linux-gnu/aliases:\
+/overrides/lib/aarch64-linux-gnu:\
+/lib/aarch64-linux-gnu"
+        else
+            export PW_LD_LIBRARY_PATH="\
 ${PW_PLUGINS_PATH}/portable/lib/lib64:\
 ${PW_PLUGINS_PATH}/portable/lib/lib32:\
 ${PW_PV_OVERRIDES}/x86_64-linux-gnu/aliases:\
@@ -1253,6 +1326,7 @@ ${PW_PV_OVERRIDES}/i386-linux-gnu/aliases:\
 /overrides/lib/i386-linux-gnu:\
 /lib/x86_64-linux-gnu:\
 /lib/i386-linux-gnu"
+        fi
     fi
 
     export PW_PATH="${PW_PLUGINS_PATH}/portable/bin${PATH:+:$PATH}"
@@ -1295,7 +1369,11 @@ ${PW_PV_OVERRIDES}/i386-linux-gnu/aliases:\
     export PRESSURE_VESSEL_RUNTIME_BASE="${PW_WINELIB}"
     export PRESSURE_VESSEL_VARIABLE_DIR="${PW_WINELIB}/var"
     export PRESSURE_VESSEL_PREFIX="${PW_WINELIB}/pressure-vessel"
-    export PRESSURE_VESSEL_ARCHITECTURES="x86_64-linux-gnu:i386-linux-gnu"
+    if check_arm ; then
+        export PRESSURE_VESSEL_ARCHITECTURES="aarch64-linux-gnu"
+    else
+        export PRESSURE_VESSEL_ARCHITECTURES="x86_64-linux-gnu:i386-linux-gnu"
+    fi
     export FONTCONFIG_PATH=''
 
     unset PRESSURE_VESSEL_FILESYSTEMS_RO PRESSURE_VESSEL_FILESYSTEMS_RW
@@ -1572,6 +1650,7 @@ pw_kill_autostart () {
 export -f pw_kill_autostart
 
 stop_portproton () {
+    pw_remove_session_env
     [[ "$int_xneur" == "1" ]] && xneur &
 
     if [[ "$PW_USE_US_LAYOUT" == "1" ]] \
@@ -1651,13 +1730,18 @@ pw_check_and_download_runtime () {
 }
 
 pw_check_and_download_dxvk_and_vkd3d () {
+    if check_arm ; then
+        # ARM64 Wine runners provide compatible DXVK and VKD3D builds.
+        # Build ARM64 dxvk using cross-compiler
+        export PW_USE_SUPPLIED_DXVK_VKD3D="1"
+        return 0
+    fi
     case "${PW_VULKAN_USE}" in
         1) DXVK_VAR_VER="${DXVK_SAREK_VER}"; VKD3D_VAR_VER="${VKD3D_SAREK_VER}" ;;
         2) DXVK_VAR_VER="${DXVK_OLD_VER}"; VKD3D_VAR_VER="${VKD3D_OLD_VER}" ;;
         6) DXVK_VAR_VER="${DXVK_NEW_VER}"; VKD3D_VAR_VER="${VKD3D_NEW_VER}" ;;
         *) DXVK_VAR_VER=""; VKD3D_VAR_VER="" ;;
     esac
-
     # Download DXVK
     if [[ -n "${DXVK_VAR_VER}" ]] ; then
         if [[ ! -d "${PW_VULKAN_DIR}/dxvk-${DXVK_VAR_VER}" ]] ; then
@@ -1746,6 +1830,10 @@ pw_check_and_download_dxvk_and_vkd3d () {
 }
 
 pw_check_and_download_plugins () {
+    if check_arm ; then
+        # ARM64 plugins archive needs an architecture-specific rebuild.
+        return 0
+    fi
     if [[ ! -f "${PW_PLUGINS_PATH}/portable/lib/lib64/libvkbasalt.so" ]] ; then
         print_info "Download and install plugins${PW_PLUGINS_VER}..."
         if try_download "github.com/Castro-Fidel/wine_builds/releases/download/plugins${PW_PLUGINS_VER}/plugins${PW_PLUGINS_VER}.tar.xz" "${PORT_WINE_TMP_PATH}/plugins${PW_PLUGINS_VER}.tar.xz" ; then
@@ -1857,6 +1945,10 @@ check_dirs_and_files_in_pfx () {
     }
 
 pw_init_db () {
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+        return 0
+    fi
+
     [[ -n "${PW_DEFAULT_WINE_USE:-}" ]] && export PW_WINE_USE="${PW_DEFAULT_WINE_USE}"
     [[ -n "${PW_DEFAULT_PREFIX_NAME:-}" ]] && export PW_PREFIX_NAME="${PW_DEFAULT_PREFIX_NAME}"
     [[ -n "${PW_DEFAULT_VULKAN_USE:-}" ]] && export PW_VULKAN_USE="${PW_DEFAULT_VULKAN_USE}"
@@ -2464,8 +2556,9 @@ pw_specialk_set_ini_value () {
     [[ -f "$ini_file" ]] && sed -i '/./,$!d' "$ini_file"
 
     if grep -q "^\[$section\]" "$ini_file" ; then
-        if sed -n "/^\[$section\]/,/^\[/{p}" "$ini_file" | grep -q "^$key=" ; then
-            sed -i "/^\[$section\]/,/^\[/{s/^$key=.*/$key=$value/}" "$ini_file"
+        if sed -n "/^\[$section\]/,/^\[/{p}" "$ini_file" \
+        | grep -q "^[[:space:]]*$key[[:space:]]*=" ; then
+            sed -i "/^\[$section\]/,/^\[/{s/^[[:space:]]*$key[[:space:]]*=.*/$key=${value//\//\\/}/}" "$ini_file"
         else
             sed -i "/^\[$section\]/a $key=$value" "$ini_file"
         fi
@@ -2542,13 +2635,14 @@ pw_specialk_sync_files () {
             PW_SK_INI_FILE="$PATH_TO_GAME/custom_${PW_SK_DLL_NAME%.*}.ini"
             if [[ ! -f "$PW_SK_VERSION_FILE" ]] \
             && [[ -f "$PATH_TO_GAME/$PW_SK_DLL_NAME" ]] \
+            && [[ $(sed -n '2p' "$PATH_TO_GAME/reshade_version" 2>/dev/null) != "$PW_SK_DLL_NAME" ]] \
             && [[ ! -f "$PATH_TO_GAME/${PW_SK_DLL_NAME}.b" ]]
             then
                 mv -f "$PATH_TO_GAME/$PW_SK_DLL_NAME" "$PATH_TO_GAME/${PW_SK_DLL_NAME}.b"
             fi
             if [[ ! -f "$PW_SK_VERSION_FILE" ]] || ! grep -q "$PW_SPECIALK_VER" "$PW_SK_VERSION_FILE" ; then
-                cp -f "$SPECIALK_PATH/$PW_SK_ARCH_DLL" "$PATH_TO_GAME/$PW_SK_DLL_NAME"
-                echo "$PW_SPECIALK_VER" > "$PW_SK_VERSION_FILE"
+                cp --remove-destination -T -- "$SPECIALK_PATH/$PW_SK_ARCH_DLL" "$PATH_TO_GAME/$PW_SK_DLL_NAME" || return 1
+                printf '%s\n%s\n' "$PW_SPECIALK_VER" "$PW_SK_DLL_NAME" > "$PW_SK_VERSION_FILE"
             fi
             var_winedlloverride_update "${PW_SK_DLL_NAME%.*}=n,b"
             pw_specialk_set_ini_value "$PW_SK_INI_FILE" "Compatibility.General" "UsingWINE" "true"
@@ -2556,6 +2650,206 @@ pw_specialk_sync_files () {
         fi
     fi
 
+}
+
+pw_reshade_prepare_runtime () (
+    local runtime="$1" package="ReShade_${PW_RESHADE_VER}_full" stage archive file
+    [[ -d "$runtime" ]] && return 0
+    create_new_dir "${runtime%/*}" || return 1
+    stage=$(mktemp -d "${runtime%/*}/.reshade.XXXXXX") || return 1
+    trap 'try_remove_dir "$stage"' EXIT
+    archive="$stage/$package.tar.xz"
+    try_download "https://github.com/Castro-Fidel/vulkan/releases/download/$package/$package.tar.xz" \
+        "$archive" || return 1
+    unpack "$archive" "$stage" silent || return 1
+    local extracted="$stage/$package" installer="$stage/$package/ReShade_Setup_${PW_RESHADE_VER}_Addon.exe"
+    [[ -f "$installer" ]] || return 1
+    unpack "$installer" "$extracted" silent || return 1
+    for file in ReShade{32,64}.{dll,json} d3dcompiler_47.dll d3d8.dll ; do
+        [[ -s "$extracted/$file" ]] || return 1
+    done
+    [[ -d "$extracted/shader_pack/Shaders" && -d "$extracted/shader_pack/Textures" ]] || return 1
+    try_remove_file "$installer" || return 1
+    mv -T -- "$extracted" "$runtime" || [[ -d "$runtime" ]]
+)
+
+pw_reshade_sync_files () {
+    local root="${PW_PLUGINS_PATH}/reshade_windows" runtime detect arch dll highest ogl vulkan source
+    local manifest_reg installed installed_arch installed_version reshade_exe reshade_font font_win screenshot_path backup
+    local PATH_TO_GAME="${PATH_TO_GAME:-}"
+    local version="${PW_RESHADE_VER}_full"
+    runtime="$root/reshade/$version"
+    reshade_exe="${PW_RESHADE_EXE:-$PW_EXE_FILE}"
+    if [[ ! -f "$reshade_exe" ]] ; then
+        print_warning "ReShade executable not found: $reshade_exe. Using $PW_EXE_FILE."
+        reshade_exe="$PW_EXE_FILE"
+    fi
+    if [[ "$PW_USE_RESHADE" == 1 ]] ; then
+        detect=$(python_module graphics_detector "$reshade_exe")
+        file "$reshade_exe" | grep -qE 'x86-64|PE32\+' && arch=64 || arch=32
+        highest=$(echo "$detect" | grep '^HIGHEST_DX=' | cut -d= -f2)
+        ogl=$(echo "$detect" | grep '^USES_OGL=' | cut -d= -f2)
+        vulkan=$(echo "$detect" | grep '^USES_VULKAN=' | cut -d= -f2)
+        source=$(echo "$detect" | grep '^SOURCE=' | cut -d= -f2-)
+        [[ "${source##*/}" == UnityPlayer.dll && "$highest" != None ]] && vulkan=false
+    fi
+    if [[ -n "$PW_RESHADE_EXE" ]] ; then
+        PATH_TO_GAME="$(dirname "$(realpath "$reshade_exe")")"
+    fi
+    if [[ "$PW_USE_RESHADE" == 1 ]] ; then
+        pw_reshade_prepare_runtime "$runtime" || fatal "Failed to prepare ReShade."
+    fi
+    if [[ "$PW_USE_RESHADE" == 1 && "$vulkan" == true ]] ; then
+        dll="Vulkan${arch}"
+    elif [[ "$PW_USE_RESHADE" == 1 ]] ; then
+        case "$highest" in
+            "DirectX 10"|"DirectX 11"|"DirectX 12") dll=dxgi.dll ;;
+            "DirectX 8"|"DirectX 9") dll=d3d9.dll ;;
+            "DirectDraw") return 0 ;;
+            *) [[ "$ogl" == true ]] && dll=opengl32.dll || dll=dxgi.dll ;;
+        esac
+    fi
+    case "$PW_RESHADE_API" in
+        vulkan) vulkan=true; dll="Vulkan${arch}" ;;
+        dxgi.dll|d3d9.dll|opengl32.dll) vulkan=false; dll="$PW_RESHADE_API" ;;
+    esac
+    if [[ "$PW_USE_RESHADE" == 1 && "$PW_USE_SPECIALK" == 1 && "$vulkan" != true && "$highest" != "DirectX 8" ]] ; then
+        dll="ReShade${arch}.dll"
+    fi
+    if [[ -f "$PATH_TO_GAME/reshade_version" ]] \
+    && { [[ "$PW_USE_RESHADE" != 1 ]] \
+    || [[ "$(<"$PATH_TO_GAME/reshade_version")" != "$version"$'\n'"$dll" ]]; } ; then
+        installed_version=$(sed -n '1p' "$PATH_TO_GAME/reshade_version")
+        installed=$(sed -n '2p' "$PATH_TO_GAME/reshade_version")
+        if [[ "$installed" == Vulkan32 || "$installed" == Vulkan64 ]] ; then
+            installed_arch=${installed#Vulkan}
+            manifest_reg="Z:${root//\//\\}\\reshade\\${installed_version}\\ReShade${installed_arch}.json"
+            manifest_reg=${manifest_reg//\\/\\\\\\\\}
+            get_and_set_reg_file --delete 'Software\Khronos\Vulkan\ImplicitLayers' \
+                "$manifest_reg" "" "" user
+            if [[ "$installed_arch" == 32 ]] ; then
+                get_and_set_reg_file --delete 'Software\Wow6432Node\Khronos\Vulkan\ImplicitLayers' \
+                    "$manifest_reg" "" "" system
+            else
+                get_and_set_reg_file --delete 'Software\Khronos\Vulkan\ImplicitLayers' \
+                    "$manifest_reg" "" "" system
+            fi
+        fi
+        if [[ -n "$installed" && $(sed -n '2p' "$PATH_TO_GAME/specialk_version" 2>/dev/null) != "$installed" ]] ; then
+            try_remove_file "$PATH_TO_GAME/$installed"
+            if [[ -L "$PATH_TO_GAME/${installed}.b" \
+            && $(readlink -f "$PATH_TO_GAME/${installed}.b") == "$root/reshade/"* ]] ; then
+                unlink "$PATH_TO_GAME/${installed}.b"
+            fi
+            [[ -e "$PATH_TO_GAME/${installed}.b" ]] \
+                && mv -f "$PATH_TO_GAME/${installed}.b" "$PATH_TO_GAME/$installed"
+        fi
+        [[ -L "$PATH_TO_GAME/d3dcompiler_47.dll" ]] && unlink "$PATH_TO_GAME/d3dcompiler_47.dll"
+        [[ -L "$PATH_TO_GAME/d3d8.dll" ]] && unlink "$PATH_TO_GAME/d3d8.dll"
+        [[ -e "$PATH_TO_GAME/d3d8.dll.b" ]] \
+            && mv -f "$PATH_TO_GAME/d3d8.dll.b" "$PATH_TO_GAME/d3d8.dll"
+        [[ -L "$PATH_TO_GAME/ReShade_shaders" ]] && unlink "$PATH_TO_GAME/ReShade_shaders"
+        if [[ "$PW_USE_RESHADE" != 1 || "$installed" != "$dll" ]] ; then
+            try_remove_file "$PATH_TO_GAME/ReShade.ini"
+            try_remove_file "$PATH_TO_GAME/ReShadePreset.ini"
+        fi
+        try_remove_file "$PATH_TO_GAME/ReShade.log"
+        try_remove_file "$PATH_TO_GAME/reshade_version"
+    fi
+    local renodx_url="${PW_RESHADE_RENODX:-}" renodx_file='' renodx_id renodx_old renodx_tmp
+    local renodx_allowed='^https://([a-zA-Z0-9-]+\.github\.io/|github\.com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/releases/download/)[a-zA-Z0-9_./%-]+\.addon(32|64)?$'
+    if [[ "$PW_USE_RESHADE" == 1 && -n "$renodx_url" ]] ; then
+        if [[ "$renodx_url" =~ $renodx_allowed && ( "$renodx_url" == *.addon || "$renodx_url" == *.addon"$arch" ) ]] ; then
+            renodx_id=$(printf '%s' "$renodx_url" | sha256sum)
+            renodx_file="$PATH_TO_GAME/PortProton-RenoDX-${renodx_id%% *}.addon$arch"
+        else
+            print_warning "Invalid or incompatible RenoDX add-on: $renodx_url"
+        fi
+    fi
+    if [[ -d "$PATH_TO_GAME" ]] ; then
+        for renodx_old in "$PATH_TO_GAME"/PortProton-RenoDX-*.addon{32,64} ; do
+            [[ "${renodx_old##*/}" =~ ^PortProton-RenoDX-[0-9a-f]{64}\.addon(32|64)$ ]] || continue
+            [[ -f "$renodx_old" && ! -L "$renodx_old" && "$renodx_old" != "$renodx_file" ]] && try_remove_file "$renodx_old"
+        done
+    fi
+    if [[ -n "$renodx_file" && ! -e "$renodx_file" && ! -L "$renodx_file" ]] ; then
+        if ! (
+            renodx_tmp=$(mktemp /tmp/portproton-renodx.XXXXXXXX) || exit 1
+            trap 'rm -f -- "$renodx_tmp"' EXIT
+            try_download "$renodx_url" "$renodx_tmp" no_mirror \
+                && mv -nT -- "$renodx_tmp" "$renodx_file"
+        ) ; then
+            print_warning "Could not install RenoDX add-on: $renodx_url"
+        fi
+    fi
+    [[ "$PW_USE_RESHADE" != 1 ]] && return 0
+    [[ -L "$PATH_TO_GAME/ReShade_shaders" ]] && unlink "$PATH_TO_GAME/ReShade_shaders"
+    try_force_link_dir "$runtime/shader_pack" "$PATH_TO_GAME/ReShade_shaders"
+    pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "GENERAL" "EffectSearchPaths" '.\\ReShade_shaders\\Shaders'
+    pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "GENERAL" "TextureSearchPaths" '.\\ReShade_shaders\\Textures'
+    if [[ -n "$PW_RESHADE_FONT" ]] ; then
+        reshade_font=$(fc-match --format='%{file}' "$PW_RESHADE_FONT")
+    else
+        reshade_font=/usr/share/fonts/ttf/dejavu/DejaVuSans.ttf
+    fi
+    if [[ -f "$reshade_font" ]] ; then
+        local reshade_prefix="${1:-${WINEPREFIX:-}}" font_dir font_name
+        font_dir="$reshade_prefix/drive_c/PortProton/reshade-fonts"
+        # Keep the symlink target inside the prefix so the container can read it.
+        if [[ -n "$reshade_prefix" ]] \
+        && font_name=$(sha256sum < "$reshade_font") \
+        && mkdir -p -- "$font_dir/files" ; then
+            font_name="${font_name%% *}.font"
+            if { cmp -s -- "$reshade_font" "$font_dir/files/$font_name" \
+                || try_copy_file "$reshade_font" "$font_dir/files/$font_name"; } \
+            && ln -sfnT -- "files/$font_name" "$font_dir/$font_name" ; then
+                font_win="C:/PortProton/reshade-fonts/$font_name"
+                pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "STYLE" "Font" "$font_win"
+                pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "STYLE" "EditorFont" "$font_win"
+            else
+                print_warning "Could not stage ReShade font: $reshade_font"
+            fi
+        else
+            print_warning "Could not prepare ReShade font directory: $font_dir"
+        fi
+    elif [[ -n "$PW_RESHADE_FONT" ]] ; then
+        print_warning "ReShade font not found: $PW_RESHADE_FONT"
+    fi
+    screenshot_path='.\\'
+    if [[ -n "$PW_RESHADE_SCREENSHOT_PATH" ]] ; then
+        create_new_dir "$PW_RESHADE_SCREENSHOT_PATH"
+        screenshot_path="Z:${PW_RESHADE_SCREENSHOT_PATH//\//\\\\}"
+    fi
+    pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "INPUT" "KeyScreenshot" "$PW_RESHADE_SCREENSHOT_KEY"
+    pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "INPUT" "KeyOverlay" "$PW_RESHADE_OVERLAY_KEY"
+    pw_specialk_set_ini_value "$PATH_TO_GAME/ReShade.ini" "SCREENSHOT" "SavePath" "$screenshot_path"
+    if [[ "$vulkan" == true ]] ; then
+        manifest_reg="Z:${runtime//\//\\}\\ReShade${arch}.json"
+        manifest_reg=${manifest_reg//\\/\\\\\\\\}
+        get_and_set_reg_file --add 'Software\Khronos\Vulkan\ImplicitLayers' "$manifest_reg" REG_DWORD 0 user
+        if [[ "$arch" == 32 ]] ; then
+            get_and_set_reg_file --add 'Software\Wow6432Node\Khronos\Vulkan\ImplicitLayers' "$manifest_reg" REG_DWORD 0 system
+        else
+            get_and_set_reg_file --add 'Software\Khronos\Vulkan\ImplicitLayers' "$manifest_reg" REG_DWORD 0 system
+        fi
+        var_winedlloverride_update "vulkan-1=n,b"
+        printf '%s\n%s\n' "$version" "$dll" > "$PATH_TO_GAME/reshade_version"
+        return 0
+    fi
+    [[ ! -f "$PATH_TO_GAME/reshade_version" \
+    && -e "$PATH_TO_GAME/$dll" && ! -e "$PATH_TO_GAME/${dll}.b" \
+    && ( ! -L "$PATH_TO_GAME/$dll" \
+    || $(readlink -f "$PATH_TO_GAME/$dll") != "$root/reshade/"* ) ]] \
+        && mv -f "$PATH_TO_GAME/$dll" "$PATH_TO_GAME/${dll}.b"
+    cp --remove-destination -T -- "$runtime/ReShade${arch}.dll" "$PATH_TO_GAME/$dll" || return 1
+    try_force_link_file "$runtime/d3dcompiler_47.dll" "$PATH_TO_GAME/d3dcompiler_47.dll"
+    var_winedlloverride_update "d3dcompiler_47=n;${dll%.*}=n,b"
+    if [[ "$highest" == "DirectX 8" && "$dll" == d3d9.dll ]] ; then
+        [[ -e "$PATH_TO_GAME/d3d8.dll" && ! -e "$PATH_TO_GAME/d3d8.dll.b" ]] && mv -f "$PATH_TO_GAME/d3d8.dll" "$PATH_TO_GAME/d3d8.dll.b"
+        try_force_link_file "$runtime/d3d8.dll" "$PATH_TO_GAME/d3d8.dll"
+        var_winedlloverride_update "d3d8=n,b"
+    fi
+    printf '%s\n%s\n' "$version" "$dll" > "$PATH_TO_GAME/reshade_version"
 }
 
 pw_prepare_gamescope_launch () {
@@ -2676,15 +2970,40 @@ pw_enable_gamemode_basic () {
 }
 
 start_portproton () {
-    pw_check_and_download_plugins
-
-    if [[ "${PW_DISABLE_RUNTIME_DOWNLOAD}" == "1" ]] ; then
-        try_remove_dir "${PORT_WINE_TMP_PATH}/libs${PW_LIBS_VER}"
-    else
-        pw_check_and_download_runtime
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+        if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
+            PATH_TO_GAME="$PW_STEAMPLAY_WORKDIR"
+            unset PORTWINE_DB_FILE
+        else
+            PATH_TO_GAME="$(dirname "$(realpath "${PW_EXE_FILE}")")"
+            export PORTWINE_DB_FILE="${PW_EXE_FILE}.ppdb"
+        fi
+        if [[ "${PW_EXE_FILE##*/}" != iscriptevaluator.exe && "${SteamAppId:-}" =~ ^[0-9]+$ ]] \
+        && [[ -f "${STEAM_SCRIPTS}/${SteamAppId}.exe.ppdb" ]] ; then
+            export PORTWINE_DB_FILE="${STEAM_SCRIPTS}/${SteamAppId}.exe.ppdb"
+        fi
+        [[ -f "${PORTWINE_DB_FILE:-}" ]] && source "${PORTWINE_DB_FILE}"
+        export PATH_TO_GAME
+        unset PW_PREFIX_NAME
+        export WINEPREFIX="${STEAM_COMPAT_DATA_PATH}/pfx"
     fi
 
-    pw_check_and_download_dxvk_and_vkd3d
+    pw_check_and_download_plugins
+
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+        export PW_USE_RUNTIME="0"
+        export PW_USE_SUPPLIED_DXVK_VKD3D="1"
+    else
+        if check_arm ; then
+            export PW_USE_RUNTIME="0"
+            try_remove_dir "${PORT_WINE_TMP_PATH}/libs${PW_LIBS_VER}"
+        elif [[ "${PW_DISABLE_RUNTIME_DOWNLOAD}" == "1" ]] ; then
+            try_remove_dir "${PORT_WINE_TMP_PATH}/libs${PW_LIBS_VER}"
+        else
+            pw_check_and_download_runtime
+        fi
+        pw_check_and_download_dxvk_and_vkd3d
+    fi
 
     pw_skip_get_info
     if echo "$LSPCI_VGA" | grep -i -q 'nvidia.*rtx' ; then
@@ -2700,7 +3019,9 @@ start_portproton () {
         export PW_LOCALE_SELECT="disabled"
     fi
 
-    WINEPREFIX="$(readlink -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}")"
+    if [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
+        WINEPREFIX="$(readlink -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}")"
+    fi
     export WINEPREFIX
 
     pw_get_pfx () {
@@ -2737,7 +3058,7 @@ start_portproton () {
         return 0
     }
 
-    pw_get_pfx
+    [[ "${PW_STEAMPLAY:-}" != "1" ]] && pw_get_pfx
 
     var_winedlloverride_update "${PW_MUST_WINEDLLOVERRIDES}"
     pw_list_install_dll_in_prefix
@@ -2818,15 +3139,19 @@ start_portproton () {
     var_winedlloverride_update "winebth.sys=d"
 
     pw_wineboot () {
+        local wine_pe64_path="${WINEDIR}/lib64/wine/x86_64-windows"
+        if [[ -d "${WINEDIR}/lib/wine/aarch64-windows" ]]
+        then wine_pe64_path="${WINEDIR}/lib/wine/aarch64-windows"
+        fi
         LIST_NATIVE_WINE_DLL_LINKS="winevulkan ir50_32 amd_ags_x64 wined3d vulkan-1"
         for dll in $LIST_NATIVE_WINE_DLL_LINKS ; do
-            try_force_link_file "${WINEDIR}/lib64/wine/x86_64-windows/${dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
+            try_force_link_file "${wine_pe64_path}/${dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
             try_force_link_file "${WINEDIR}/lib/wine/i386-windows/${dll}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${dll}.dll"
         done
 
         LIST_NATIVE_WINE_DLL_COPY="atl100 ntdll shell32"
         for dll in $LIST_NATIVE_WINE_DLL_COPY ; do
-            try_copy_file "${WINEDIR}/lib64/wine/x86_64-windows/${dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
+            try_copy_file "${wine_pe64_path}/${dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
             try_copy_file "${WINEDIR}/lib/wine/i386-windows/${dll}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${dll}.dll"
         done
 
@@ -2838,7 +3163,7 @@ start_portproton () {
                 try_force_link_file "${WINEDIR}/lib64/icu/${dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
             elif [[ -f "${WINEDIR}/lib/wine/icu/i386-windows/${dll}.dll" ]] ; then
                 try_force_link_file "${WINEDIR}/lib/wine/icu/i386-windows/${dll}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${dll}.dll"
-                try_force_link_file "${WINEDIR}/lib/wine/icu/x86_64-windows/${dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
+                try_force_link_file "${WINEDIR}/lib/wine/icu/${wine_pe64_path##*/}/${dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
             else
                 try_remove_file "${WINEPREFIX}/drive_c/windows/syswow64/${dll}.dll"
                 try_remove_file "${WINEPREFIX}/drive_c/windows/system32/${dll}.dll"
@@ -2853,52 +3178,56 @@ start_portproton () {
         print_info "The prefix has been updated."
     }
 
-    if [[ ! -d "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/drive_c/windows ]] \
-    || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/userdef.reg ]] \
-    || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/system.reg ]] \
-    || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/user.reg ]]
-    then
-        pw_clear_pfx
-        check_dirs_and_files_in_pfx
-        if [[ "${PW_PREFIX_NAME}" == "DEFAULT" ]] ; then
-            unpack "${PW_PLUGINS_PATH}/default_pfx.tar.xz" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/" silent
-            pw_wineboot -r
-            echo "based_on_default" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
-        elif [[ "${PW_CHECK_AUTOINSTALL}" == 1 ]] \
-        && [[ "${DISABLE_CP_DEFPFX}" != 1 ]] ; then
-            unpack "${PW_PLUGINS_PATH}/default_pfx.tar.xz" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/" silent
-            pw_wineboot -r
-            echo "based_on_default" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
-        elif [[ "${PW_CHECK_AUTOINSTALL}" == 1 ]] \
-        && [[ "${DISABLE_CP_DEFPFX}" == 1 ]] ; then
-            pw_wineboot -i
-        elif [[ "${DISABLE_CP_DEFPFX}" == "1" ]]; then
-            pw_wineboot -i
-        else
-            unpack "${PW_PLUGINS_PATH}/default_pfx.tar.xz" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/" silent
-            pw_wineboot -r
-            echo "based_on_default" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
-        fi
-        get_and_set_reg_file --add 'Control Panel\Desktop' 'LogPixels' 'REG_DWORD' "96" "user"
-    else
-        check_dirs_and_files_in_pfx
-        if [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/.wine_ver" ]] \
-        || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c/windows/system32/shell32.dll" ]] \
-        || ! grep "${PW_WINE_USE}" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/.wine_ver" &>/dev/null
+    if [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
+        if [[ ! -d "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/drive_c/windows ]] \
+        || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/userdef.reg ]] \
+        || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/system.reg ]] \
+        || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}"/user.reg ]]
         then
-            pw_wineboot -r
+            pw_clear_pfx
+            check_dirs_and_files_in_pfx
+            if check_arm ; then
+                pw_wineboot -i
+            elif [[ "${PW_PREFIX_NAME}" == "DEFAULT" ]] ; then
+                unpack "${PW_PLUGINS_PATH}/default_pfx.tar.xz" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/" silent
+                pw_wineboot -r
+                echo "based_on_default" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+            elif [[ "${PW_CHECK_AUTOINSTALL}" == 1 ]] \
+            && [[ "${DISABLE_CP_DEFPFX}" != 1 ]] ; then
+                unpack "${PW_PLUGINS_PATH}/default_pfx.tar.xz" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/" silent
+                pw_wineboot -r
+                echo "based_on_default" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+            elif [[ "${PW_CHECK_AUTOINSTALL}" == 1 ]] \
+            && [[ "${DISABLE_CP_DEFPFX}" == 1 ]] ; then
+                pw_wineboot -i
+            elif [[ "${DISABLE_CP_DEFPFX}" == "1" ]]; then
+                pw_wineboot -i
+            else
+                unpack "${PW_PLUGINS_PATH}/default_pfx.tar.xz" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/" silent
+                pw_wineboot -r
+                echo "based_on_default" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+            fi
+            get_and_set_reg_file --add 'Control Panel\Desktop' 'LogPixels' 'REG_DWORD' "96" "user"
+        else
+            check_dirs_and_files_in_pfx
+            if [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/.wine_ver" ]] \
+            || [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c/windows/system32/shell32.dll" ]] \
+            || ! grep "${PW_WINE_USE}" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/.wine_ver" &>/dev/null
+            then
+                pw_wineboot -r
+            fi
         fi
+
+        if [[ -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log" ]] \
+        && grep -q "based_on" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+        then export PW_BASE_PFX="$(awk -F'based_on_' '$2 != "" {print $2}' "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log")"
+        else export PW_BASE_PFX="none"
+        fi
+
+        rm -f "${PORT_DATA_PATH}"/data/prefixes/*/drive_c/users/*/Desktop/*.lnk
+
+        echo "${PW_WINE_USE}" > "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/.wine_ver"
     fi
-
-    if [[ -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log" ]] \
-    && grep -q "based_on" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
-    then export PW_BASE_PFX="$(awk -F'based_on_' '$2 != "" {print $2}' "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log")"
-    else export PW_BASE_PFX="none"
-    fi
-
-    rm -f "${PORT_DATA_PATH}"/data/prefixes/*/drive_c/users/*/Desktop/*.lnk
-
-    echo "${PW_WINE_USE}" > "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/.wine_ver"
 
     pw_set_sync_runtime_vars
 
@@ -2993,6 +3322,7 @@ start_portproton () {
 
     pw_optiscaler_sync_files
     pw_specialk_sync_files
+    pw_reshade_sync_files
 
     if [[ "${PW_USE_RAY_TRACING}" == "1" ]] ; then
         var_vkd3d_config_update dxr
@@ -3004,8 +3334,13 @@ start_portproton () {
     fi
 
     if [[ "${PW_USE_NVAPI_AND_DLSS}" == "1" ]] ; then
-        export DXVK_ENABLE_NVAPI="1"
-        if echo "$LSPCI_VGA" | grep -i -q 'nvidia' ; then
+        if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+            export PROTON_FORCE_NVAPI="1"
+            export PROTON_HIDE_NVIDIA_GPU="0"
+        else
+            export DXVK_ENABLE_NVAPI="1"
+        fi
+        if [[ "${PW_STEAMPLAY:-}" != "1" ]] && echo "$LSPCI_VGA" | grep -i -q 'nvidia' ; then
             FIND_NVNGX="$(dirname $(find /usr/* -type f -name "nvngx.dll" 2>/dev/null | head -n 1 | awk '{print $1}'))"
             if [[ -n "$FIND_NVNGX" ]] ; then
                 try_copy_file_with_checksums "${FIND_NVNGX}/nvngx.dll" "${WINEPREFIX}/drive_c/windows/system32/nvngx.dll"
@@ -3014,7 +3349,7 @@ start_portproton () {
                 export NVIDIA_WINE_DLL_DIR="${FIND_NVNGX}"
             fi
         fi
-    else
+    elif [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
         export DXVK_ENABLE_NVAPI="0"
     fi
 
@@ -3028,9 +3363,11 @@ start_portproton () {
     else export WINE_ALLOW_XIM="0"
     fi
 
-    if [[ "${PW_FIX_VIDEO_IN_GAME}" == 1 ]]
-    then export WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER="1"
-    else unset WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER
+    if [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
+        if [[ "${PW_FIX_VIDEO_IN_GAME}" == 1 ]]
+        then export WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER="1"
+        else unset WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER
+        fi
     fi
 
     if [[ -f "$PATH_TO_GAME/MangoHud.conf" ]] ; then
@@ -3128,16 +3465,17 @@ start_portproton () {
         export PW_USE_US_LAYOUT="0"
     fi
 
+    if [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
     D3D_EXTRAS_LIBS="d3dcompiler_33 d3dcompiler_34 d3dcompiler_35 d3dcompiler_36 d3dcompiler_37
     d3dcompiler_38 d3dcompiler_39 d3dcompiler_40 d3dcompiler_41 d3dcompiler_42 d3dcompiler_43 d3dcompiler_46
     d3dcompiler_47 d3dx10_33 d3dx10_34 d3dx10_35 d3dx10_36 d3dx10_37 d3dx10_38 d3dx10_39 d3dx10_40 d3dx10_41
     d3dx10_42 d3dx10_43 d3dx10 d3dx11_42 d3dx11_43 d3dx9_24 d3dx9_25 d3dx9_26 d3dx9_27 d3dx9_28 d3dx9_29 d3dx9_30
     d3dx9_31 d3dx9_32 d3dx9_33 d3dx9_34 d3dx9_35 d3dx9_36 d3dx9_37 d3dx9_38 d3dx9_39 d3dx9_40 d3dx9_41 d3dx9_42 d3dx9_43"
     if [[ "${PW_USE_D3D_EXTRAS}" == "1" ]] ; then
-        if [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log" ]] \
-        || [[ -z "$(grep d3dx9 "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log")" ]]
+        if [[ ! -f "${WINEPREFIX}/winetricks.log" ]] \
+        || [[ -z "$(grep d3dx9 "${WINEPREFIX}/winetricks.log")" ]]
         then
-            echo "d3dx9" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+            echo "d3dx9" >> "${WINEPREFIX}/winetricks.log"
         fi
         # try link d3d extras libs
         PATH_TO_D3DEXTRAS="${PW_PLUGINS_PATH}/d3d_extras"
@@ -3145,8 +3483,8 @@ start_portproton () {
             try_force_link_file "${PATH_TO_D3DEXTRAS}/x64/${d3d_extras_from_plugins}.dll" "${WINEPREFIX}/drive_c/windows/system32/${d3d_extras_from_plugins}.dll"
             try_force_link_file "${PATH_TO_D3DEXTRAS}/x32/${d3d_extras_from_plugins}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${d3d_extras_from_plugins}.dll"
             var_winedlloverride_update "${d3d_extras_from_plugins}=n"
-            if [[ -z "$(grep "${d3d_extras_from_plugins}" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log")" ]] ; then
-                echo "${d3d_extras_from_plugins}" >> "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+            if [[ -z "$(grep "${d3d_extras_from_plugins}" "${WINEPREFIX}/winetricks.log")" ]] ; then
+                echo "${d3d_extras_from_plugins}" >> "${WINEPREFIX}/winetricks.log"
             fi
         done
     else
@@ -3251,9 +3589,18 @@ start_portproton () {
     export __GL_YIELD="NOTHING"
     export mesa_glthread="true"
 
+    PW_SUPPLIED_PE64_ARCH="x86_64-windows"
+    PW_WINE_PE64_PATH="${WINEDIR}/lib64/wine/x86_64-windows"
+    if [[ -d "${WINEDIR}/lib/wine/aarch64-windows" ]]
+    then
+        PW_SUPPLIED_PE64_ARCH="aarch64-windows"
+        PW_WINE_PE64_PATH="${WINEDIR}/lib/wine/aarch64-windows"
+        export DXVK_ENABLE_NVAPI="0"
+    fi
+
     if [[ $PW_USE_SUPPLIED_DXVK_VKD3D == "1" ]] \
     && [[ ! $PW_WINE_USE =~ (PROTON_LG|WINE_LG) ]] \
-    && [[ -f "${WINEDIR}/lib64/wine/dxvk/d3d9.dll" || -f "${WINEDIR}/lib/wine/dxvk/x86_64-windows/d3d9.dll" ]] ; then
+    && [[ -f "${WINEDIR}/lib64/wine/dxvk/d3d9.dll" || -f "${WINEDIR}/lib/wine/dxvk/${PW_SUPPLIED_PE64_ARCH}/d3d9.dll" ]] ; then
         if [[ -f "${WINEDIR}/lib64/wine/dxvk/d3d10.dll" && -f "${WINEDIR}/lib64/wine/dxvk/d3d10_1.dll" ]] ; then
             CP_DXVK_FILES="d3d11 d3d10core d3d10_1 d3d10 d3d9 dxgi"
             CP_WINE_FILES=""
@@ -3266,13 +3613,13 @@ start_portproton () {
                 try_force_link_file "${WINEDIR}/lib/wine/d8vk/d3d8.dll" "${WINEPREFIX}/drive_c/windows/syswow64/d3d8.dll"
                 try_force_link_file "${WINEDIR}/lib64/wine/d8vk/d3d8.dll" "${WINEPREFIX}/drive_c/windows/system32/d3d8.dll"
                 var_winedlloverride_update "d3d8=n"
-            elif [[ -f "${WINEDIR}/lib64/wine/dxvk/d3d8.dll" || -f "${WINEDIR}/lib/wine/dxvk/x86_64-windows/d3d8.dll" ]]
+            elif [[ -f "${WINEDIR}/lib64/wine/dxvk/d3d8.dll" || -f "${WINEDIR}/lib/wine/dxvk/${PW_SUPPLIED_PE64_ARCH}/d3d8.dll" ]]
             then add_to_var CP_DXVK_FILES "d3d8"
             else add_to_var CP_WINE_FILES "d3d8"
             fi
         fi
         if [[ -f "${WINEDIR}/lib64/wine/vkd3d-proton/d3d12core.dll" ]] \
-        || [[ -f "${WINEDIR}/lib/wine/vkd3d-proton/x86_64-windows/d3d12core.dll" ]] ; then
+        || [[ -f "${WINEDIR}/lib/wine/vkd3d-proton/${PW_SUPPLIED_PE64_ARCH}/d3d12core.dll" ]] ; then
             CP_VKD3D_FILES="d3d12 d3d12core"
         elif [[ -f "${WINEDIR}/lib64/wine/vkd3d-proton/d3d12.dll" ]] ; then
             CP_VKD3D_FILES="d3d12"
@@ -3280,7 +3627,7 @@ start_portproton () {
         else
             add_to_var CP_WINE_FILES "d3d12 d3d12core"
         fi
-        [[ -f "${WINEDIR}/lib/wine/dxvk/x86_64-windows/d3d9.dll" ]] && PW_USE_SUPPLIED_DXVK_VKD3D="2"
+        [[ -f "${WINEDIR}/lib/wine/dxvk/${PW_SUPPLIED_PE64_ARCH}/d3d9.dll" ]] && PW_USE_SUPPLIED_DXVK_VKD3D="2"
     else
         PW_USE_SUPPLIED_DXVK_VKD3D="0"
     fi
@@ -3518,7 +3865,7 @@ start_portproton () {
 
     print_info "Try create symlink WINE files..."
     for copy_wine_dll in $CP_WINE_FILES ; do
-        try_force_link_file "${WINEDIR}/lib64/wine/x86_64-windows/${copy_wine_dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${copy_wine_dll}.dll"
+        try_force_link_file "${PW_WINE_PE64_PATH}/${copy_wine_dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${copy_wine_dll}.dll"
         try_force_link_file "${WINEDIR}/lib/wine/i386-windows/${copy_wine_dll}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${copy_wine_dll}.dll"
     done
 
@@ -3547,7 +3894,7 @@ start_portproton () {
             case "$PW_USE_SUPPLIED_DXVK_VKD3D" in
                 2)
                     try_force_link_file "${WINEDIR}/lib/wine/dxvk/i386-windows/${wine_dxvk_dll}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${wine_dxvk_dll}.dll"
-                    try_force_link_file "${WINEDIR}/lib/wine/dxvk/x86_64-windows/${wine_dxvk_dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${wine_dxvk_dll}.dll" ;;
+                    try_force_link_file "${WINEDIR}/lib/wine/dxvk/${PW_SUPPLIED_PE64_ARCH}/${wine_dxvk_dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${wine_dxvk_dll}.dll" ;;
                 1)
                     try_force_link_file "${WINEDIR}/lib/wine/dxvk/${wine_dxvk_dll}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${wine_dxvk_dll}.dll"
                     try_force_link_file "${WINEDIR}/lib64/wine/dxvk/${wine_dxvk_dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${wine_dxvk_dll}.dll" ;;
@@ -3594,7 +3941,7 @@ start_portproton () {
                 2)
                     if [[ $wine_vkd3d_dll =~ d3d12 ]] ; then
                         try_force_link_file "${WINEDIR}/lib/wine/vkd3d-proton/i386-windows/${wine_vkd3d_dll}.dll" "${WINEPREFIX}/drive_c/windows/syswow64/${wine_vkd3d_dll}.dll"
-                        try_force_link_file "${WINEDIR}/lib/wine/vkd3d-proton/x86_64-windows/${wine_vkd3d_dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${wine_vkd3d_dll}.dll"
+                        try_force_link_file "${WINEDIR}/lib/wine/vkd3d-proton/${PW_SUPPLIED_PE64_ARCH}/${wine_vkd3d_dll}.dll" "${WINEPREFIX}/drive_c/windows/system32/${wine_vkd3d_dll}.dll"
                     fi ;;
                 1)
                     if [[ $wine_vkd3d_dll =~ d3d12 ]] ; then
@@ -3645,6 +3992,7 @@ start_portproton () {
         fi
     else
         var_winedlloverride_update "wineopenxr,vrclient,vrclient_x64,openvr_api_dxvk="
+    fi
     fi
 
     if [[ "${PW_USE_SHADER_CACHE}" == "1" ]] ; then
@@ -3719,59 +4067,65 @@ start_portproton () {
     fi
     export LSFGVK_EXPERIMENTAL_PRESENT_MODE="$MESA_VK_WSI_PRESENT_MODE"
 
-    #run_winetricks_from_db
-    if [[ -n "${PW_MUST_HAVE_DLL}" ]] ; then
-        PW_DLL_INSTALL="$(echo "${PW_MUST_HAVE_DLL} ${PW_DLL_INSTALL}" | awk '{ for(i=1;i<=NF;i++){a[$i]++} }END{ for(i in a){printf("%s ",i)} }' )"
-        export PW_DLL_INSTALL
-    fi
-
-    if [[ -n "${PW_DLL_INSTALL}" ]] ; then
-        export PW_DLL_NEED_INSTALL=""
-        export USE_WT_FROM_DB=0
-        if [[ ! -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log" ]] ; then
-            touch "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+    if [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
+        #run_winetricks_from_db
+        if [[ -n "${PW_MUST_HAVE_DLL}" ]] ; then
+            PW_DLL_INSTALL="$(echo "${PW_MUST_HAVE_DLL} ${PW_DLL_INSTALL}" | awk '{ for(i=1;i<=NF;i++){a[$i]++} }END{ for(i in a){printf("%s ",i)} }' )"
+            export PW_DLL_INSTALL
         fi
-        for need_install_dll_to_pfx in ${PW_DLL_INSTALL} ; do
-            if [[ "${need_install_dll_to_pfx}" == vcrun201[5-9] ]] \
-            || [[ "${need_install_dll_to_pfx}" == vcrun2022 ]] ; then
-                need_install_dll_to_pfx="vcrun2022"
-                sed -i '/vcrun2015/d' "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
-                sed -i '/vcrun2017/d' "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
-                sed -i '/vcrun2019/d' "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log"
+
+        if [[ -n "${PW_DLL_INSTALL}" ]] ; then
+            export PW_DLL_NEED_INSTALL=""
+            export USE_WT_FROM_DB=0
+            if [[ ! -f "${WINEPREFIX}/winetricks.log" ]] ; then
+                touch "${WINEPREFIX}/winetricks.log"
             fi
-            grep "${need_install_dll_to_pfx}" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/winetricks.log" &>/dev/null
-            if [[ "$?" == "1" ]] ; then
-                if [[ -z "${PW_DLL_NEED_INSTALL}" ]]
-                then export PW_DLL_NEED_INSTALL="${need_install_dll_to_pfx}"
-                else export PW_DLL_NEED_INSTALL="${need_install_dll_to_pfx} ${PW_DLL_NEED_INSTALL}"
+            for need_install_dll_to_pfx in ${PW_DLL_INSTALL} ; do
+                if [[ "${need_install_dll_to_pfx}" == vcrun201[5-9] ]] \
+                || [[ "${need_install_dll_to_pfx}" == vcrun2022 ]] ; then
+                    need_install_dll_to_pfx="vcrun2022"
+                    sed -i '/vcrun2015/d' "${WINEPREFIX}/winetricks.log"
+                    sed -i '/vcrun2017/d' "${WINEPREFIX}/winetricks.log"
+                    sed -i '/vcrun2019/d' "${WINEPREFIX}/winetricks.log"
                 fi
-                export USE_WT_FROM_DB=1
+                grep "${need_install_dll_to_pfx}" "${WINEPREFIX}/winetricks.log" &>/dev/null
+                if [[ "$?" == "1" ]] ; then
+                    if [[ -z "${PW_DLL_NEED_INSTALL}" ]]
+                    then export PW_DLL_NEED_INSTALL="${need_install_dll_to_pfx}"
+                    else export PW_DLL_NEED_INSTALL="${need_install_dll_to_pfx} ${PW_DLL_NEED_INSTALL}"
+                    fi
+                    export USE_WT_FROM_DB=1
+                fi
+            done
+            if [[ "${USE_WT_FROM_DB}" == "1" ]] ; then
+                update_winetricks
+                echo "START WINETRICKS..." >> "${PW_TMPFS_PATH}/update_pfx_log"
+                echo "Try to install DLL in prefix: ${PW_DLL_NEED_INSTALL}" >> "${PW_TMPFS_PATH}/update_pfx_log"
+                print_info "Try to install DLL in prefix: ${PW_DLL_NEED_INSTALL}"
+                ${pw_runtime} LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}" GST_PLUGIN_SYSTEM_PATH_1_0="" \
+                "${PORT_WINE_TMP_PATH}/winetricks" -q -f ${PW_DLL_NEED_INSTALL} | tee -a "${PW_TMPFS_PATH}/update_pfx_log"
+                wait_wineserver
+                kill_portwine
             fi
-        done
-        if [[ "${USE_WT_FROM_DB}" == "1" ]] ; then
-            update_winetricks
-            echo "START WINETRICKS..." >> "${PW_TMPFS_PATH}/update_pfx_log"
-            echo "Try to install DLL in prefix: ${PW_DLL_NEED_INSTALL}" >> "${PW_TMPFS_PATH}/update_pfx_log"
-            print_info "Try to install DLL in prefix: ${PW_DLL_NEED_INSTALL}"
-            ${pw_runtime} LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}" GST_PLUGIN_SYSTEM_PATH_1_0="" \
-            "${PORT_WINE_TMP_PATH}/winetricks" -q -f ${PW_DLL_NEED_INSTALL} | tee -a "${PW_TMPFS_PATH}/update_pfx_log"
-            wait_wineserver
-            kill_portwine
         fi
     fi
 
-    if [[ -f "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/system.reg" ]] \
-    && ! grep -iq "Microsoft Windows $PW_WINDOWS_VER" "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/system.reg"
+    if [[ -f "${WINEPREFIX}/system.reg" ]] \
+    && ! grep -iq "Microsoft Windows $PW_WINDOWS_VER" "${WINEPREFIX}/system.reg"
     then
         if [[ -n $PW_WINDOWS_VER ]] \
         && [[ $(echo "$PW_WINDOWS_VER" | sed 's/.*/\L&/') == "xp" ]]
         then
             export PW_WINDOWS_VER="xp64"
         fi
-        ${pw_runtime} LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}:${WINE_LIBRARY_PATH}" GST_PLUGIN_SYSTEM_PATH_1_0="" \
-        "${WINELOADER}" winecfg -v $(echo "win${PW_WINDOWS_VER}" | sed 's/.*/\L&/')
-        wait_wineserver
-        kill_portwine
+        if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+            "${PROTON_RUNNER}" run winecfg -v "$(echo "win${PW_WINDOWS_VER}" | sed 's/.*/\L&/')"
+        else
+            ${pw_runtime} LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}:${WINE_LIBRARY_PATH}" GST_PLUGIN_SYSTEM_PATH_1_0="" \
+            "${WINELOADER}" winecfg -v "$(echo "win${PW_WINDOWS_VER}" | sed 's/.*/\L&/')"
+            wait_wineserver
+            kill_portwine
+        fi
         echo "Set to win${PW_WINDOWS_VER}"
     fi
 
@@ -3871,6 +4225,7 @@ start_portproton () {
     pw_mangohud_check
     pw_vkbasalt_check
     pw_lsfg_vk_check
+    pw_save_session_env || print_warning "Could not save Wine session environment"
 }
 
 pw_run () {
@@ -4022,6 +4377,80 @@ pw_run () {
 }
 export -f pw_run
 
+pw_save_session_env () {
+    local session_dir="${PORT_DATA_PATH}/data/tmp/wine-session-$(id -u)"
+    local session_tmp
+
+    ( umask 077; mkdir -p "$session_dir" ) || return 1
+    [[ ! -L "$session_dir" && -O "$session_dir" ]] || return 1
+    [[ "$(stat -c %a "$session_dir")" == 700 ]] || return 1
+
+    session_tmp="$(mktemp "$session_dir/env.XXXXXX")" || return 1
+    if ( export PW_TERM; export -p > "$session_tmp" ) \
+    && mv -fT "$session_tmp" "$session_dir/session.env" ; then
+        return 0
+    fi
+
+    rm -f "$session_tmp"
+    return 1
+}
+
+pw_remove_session_env () {
+    local session_dir="${PORT_DATA_PATH}/data/tmp/wine-session-$(id -u)"
+    [[ ! -L "$session_dir" && -O "$session_dir" ]] || return 0
+    local session_env="$session_dir/session.env"
+    [[ ! -L "$session_env" && -O "$session_env" ]] || return 0
+    if grep -qsx "declare -x PW_START_PID=\"${PW_START_PID}\"" "$session_env" ; then
+        rm -f "$session_env"
+    fi
+}
+
+pw_session_tool () {
+    local tool="$1" session_pid session_env
+    local session_dir="${PORT_DATA_PATH}/data/tmp/wine-session-$(id -u)"
+    local session_wait_seconds="${2:-30}" wait_left
+    wait_left="$session_wait_seconds"
+
+    case "$tool" in
+        winefile|taskmgr|winecfg|regedit|cmd|uninstaller) ;;
+        *) print_error "Unsupported Wine tool: $tool" ; return 1 ;;
+    esac
+
+    session_env="$session_dir/session.env"
+    while (( wait_left > 0 )) ; do
+        if [[ ! -L "$session_dir" && -O "$session_dir" ]] \
+        && [[ "$(stat -c %a "$session_dir")" == 700 ]] \
+        && [[ ! -L "$session_env" && -O "$session_env" ]] \
+        && [[ "$(stat -c %a "$session_env")" == 600 ]] \
+        && session_pid="$(sed -n 's/^declare -x PW_START_PID="\([0-9]*\)"$/\1/p' "$session_env")" \
+        && [[ -n "$session_pid" ]] \
+        && kill -0 "$session_pid" 2>/dev/null ; then
+            break
+        fi
+
+        sleep 1
+        (( --wait_left ))
+    done
+
+    if (( wait_left == 0 )) ; then
+        print_error "Wine session unavailable after ${session_wait_seconds} seconds"
+        return 2
+    fi
+
+    source "$session_env" || return 1
+    PATH_TO_GAME="${WINEPREFIX}/drive_c"
+    [[ -d "$PATH_TO_GAME" ]] || return 1
+
+    unset LAUNCH_PARAMETERS PW_RUN_AFTER_EXE PW_RUN_GAMESCOPE PW_USE_TERMINAL
+    PW_TMPFS_PATH="$(mktemp -d "$session_dir/tool.XXXXXX")" || return 1
+    export PW_TMPFS_PATH
+    export PW_LOG_FILE="$PW_TMPFS_PATH/wine.log"
+
+    [[ "$tool" == cmd ]] && PW_USE_TERMINAL=1
+    [[ "$tool" == winecfg || "$tool" == regedit ]] && export GST_PLUGIN_SYSTEM_PATH_1_0=""
+    pw_run "$tool" || return 1
+}
+
 pw_launch_wrapper () {
     if [[ -z "${PW_RUN_AFTER_EXE:-}" ]] ; then
         "$@"
@@ -4090,153 +4519,57 @@ pw_launch_wrapper () {
 }
 export -f pw_launch_wrapper
 
-steamplay_launch () {
-    pw_check_and_download_plugins
-
-    if [[ -n "${PW_EXE_FILE:-}" ]]; then
-        local proton_runner
-        local steamplay_ld_library_path
-        cd "$(dirname "${PW_EXE_FILE}")"
-        export PATH_TO_GAME="$(pwd)"
-        export PORTWINE_DB_FILE="${PW_EXE_FILE}.ppdb"
-        [[ -f "${PORTWINE_DB_FILE}" ]] && source "${PORTWINE_DB_FILE}"
-        export PW_USE_SUPPLIED_DXVK_VKD3D="1"
-
-        steamplay_ld_library_path="${LD_LIBRARY_PATH}:${STEAM_RUNTIME_LIBRARY_PATH}:${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
-        [[ -d "${HOME}/.local/share/Steam/ubuntu12_32" ]] && steamplay_ld_library_path="${steamplay_ld_library_path}:${HOME}/.local/share/Steam/ubuntu12_32"
-        [[ -d "${HOME}/.local/share/Steam/ubuntu12_64" ]] && steamplay_ld_library_path="${steamplay_ld_library_path}:${HOME}/.local/share/Steam/ubuntu12_64"
-
-        if [[ -f "$PATH_TO_GAME/MangoHud.conf" ]] ; then
-            unset MANGOHUD_CONFIG
-            export MANGOHUD_CONFIGFILE="$PATH_TO_GAME/MangoHud.conf"
-            print_info "Custom MangoHud.conf in use: $MANGOHUD_CONFIGFILE"
-        elif [[ "${PW_MANGOHUD_USER_CONF}" == 1 ]] ; then
-            pw_select_mangohud_user_conf
-        fi
-
-        [[ "${PW_VKBASALT_USER_CONF}" == 1 ]] && pw_select_vkbasalt_user_conf
-
-        pw_optiscaler_sync_files
-        pw_specialk_sync_files
-
-        PORT_WINE_PREFIX="$STEAM_COMPAT_DATA_PATH/pfx"
-
-        pw_prepare_gamescope_launch
-
-        if check_gamescope_session ; then
-            export PW_GAMEMODERUN_SLR=""
-        elif [[ "$PW_USE_GAMEMODE" = "1" ]] \
-        && [[ -n "$DBUS_SESSION_BUS_ADDRESS" ]]
-        then
-            pw_enable_gamemode_basic
-        fi
-
-        pw_enable_idle_inhibit
-
-        pw_set_sync_runtime_vars
-
-        # Mangohud, VkBasalt, LSFG
-        if [[ "$PW_USE_SYSTEM_VK_LAYERS" == "1" ]] ; then
-            unset PW_VK_LAYER_PATH
-        else
-            export PW_VK_LAYER_PATH="${PW_PLUGINS_PATH}/portable/share/vulkan/implicit_layer.d"
-        fi
-
-        pw_mangohud_check
-        pw_vkbasalt_check
-        pw_lsfg_vk_check
-
-        export VK_ADD_IMPLICIT_LAYER_PATH="${PW_VK_LAYER_PATH}"
-        export VK_ADD_LAYER_PATH="${PW_VK_LAYER_PATH}"
-        export VK_INSTANCE_LAYERS="${PW_VK_INSTANCE_LAYERS}"
-
-        [[ $PW_LOG != 1 ]] && debug_timer --start -s "PW_TIME_IN_GAME"
-
-        if [[ "${PW_WINE_USE,,}" != *proton* ]] ; then
-            fatal "Steamplay don\`t work with ${PW_WINE_USE}!"
-        else
-            init_wine_ver
-        fi
-
-        check_proton_runner () {
-            if [[ -x "${STEAM_COMPAT_TOOL_PATHS%%:*}/proton" ]] ; then
-                proton_runner="${STEAM_COMPAT_TOOL_PATHS%%:*}/proton"
-            elif [[ "${PW_WINE_USE:-}" = /* ]] && [[ -x "${PW_WINE_USE}/proton" ]] ; then
-                proton_runner="${PW_WINE_USE}/proton"
-            elif [[ -x "${PORT_DATA_PATH}/data/dist/${PW_WINE_USE^^}/proton" ]] ; then
-                proton_runner="${PORT_DATA_PATH}/data/dist/${PW_WINE_USE^^}/proton"
-                export PW_WINE_USE="${PW_WINE_USE^^}"
-            elif [[ -x "${WINEDIR}/proton" ]] ; then
-                proton_runner="${WINEDIR}/proton"
-            elif [[ -x "${WINEDIR%/files}/proton" ]] ; then
-                proton_runner="${WINEDIR%/files}/proton"
-            else
-                return 1
-            fi
-            return 0
-        }
-
-        if ! check_proton_runner ; then
-            gui_proton_downloader "${PW_WINE_USE}"
-            init_wine_ver
-            if ! check_proton_runner ; then
-                fatal "$PW_WINE_USE not found!"
-            fi
-        fi
-
-        # Winetricks
-        if [[ -n "${PW_DLL_INSTALL:-}" ]] ; then
-            update_winetricks
-            PATH="${PATH}:${PW_PLUGINS_PATH}/portable/bin" LD_LIBRARY_PATH="${steamplay_ld_library_path}" \
-                "${PORT_WINE_TMP_PATH}/winetricks" -q ${PW_DLL_INSTALL}
-        fi
-
-        # Virtual Desktop
-        if [[ "${PW_VIRTUAL_DESKTOP}" == "1" ]] ; then
-            if [[ "${PW_SCREEN_RESOLUTION:-}" != *x* ]] ; then
-                if [[ -f "${PW_TMPFS_PATH}/xrandr.tmp" ]] ; then
-                    PW_SCREEN_RESOLUTION="$(sed -rn 's/^.*primary.* ([0-9]+x[0-9]+).*$/\1/p' "${PW_TMPFS_PATH}/xrandr.tmp")"
-                fi
-                [[ "${PW_SCREEN_RESOLUTION:-}" != *x* ]] && PW_SCREEN_RESOLUTION="1920x1080"
-            fi
-            "${proton_runner}" "run" reg add "HKEY_CURRENT_USER\\Software\\Wine\\Explorer\\Desktops" /v "PortProton" /d "${PW_SCREEN_RESOLUTION}" /f &>/dev/null
-            "${proton_runner}" "run" reg add "HKEY_CURRENT_USER\\Software\\Wine\\Explorer" /v "Desktop" /d "PortProton" /f &>/dev/null
-            print_info "Steam Play virtual desktop enabled in registry: ${PW_SCREEN_RESOLUTION}"
-        else
-            "${proton_runner}" "run" reg delete "HKEY_CURRENT_USER\\Software\\Wine\\Explorer" /v "Desktop" /f &>/dev/null
-            "${proton_runner}" "run" reg delete "HKEY_CURRENT_USER\\Software\\Wine\\Explorer\\Desktops" /v "PortProton" /f &>/dev/null
-            print_info "Steam Play virtual desktop disabled in registry"
-        fi
-
-        print_info "$proton_runner in use."
-        printf '%s\n' 'PORTPROTONQT_GAME_LAUNCH_STARTED'
-        pw_launch_wrapper \
-        ${PW_RUN_GAMESCOPE} \
-        env \
-        LD_LIBRARY_PATH="${steamplay_ld_library_path}" \
-        LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}${PW_LD_PRELOAD}" \
-        ${PW_ADD_VAR_SLR} \
-        ${PW_GAMEMODERUN_SLR} \
-        ${PW_TASKSET_SLR} \
-        "${proton_runner}" waitforexitandrun "${PW_EXE_FILE}" "$@"
-        printf 'PORTPROTONQT_GAME_EXIT_CODE=%s\n' "$?"
-        if [[ $PW_LOG != 1 ]] && [[ -n $START_PW_TIME_IN_GAME ]] ; then
-            debug_timer --end -s "PW_TIME_IN_GAME"
-            PW_TIME_IN_GAME=$(( PW_TIME_IN_GAME / 1000 ))
-            search_desktop_file
-        fi
-    fi
-}
-
 portwine_launch () {
     start_portproton
     unset PW_VD_TMP
-    if [[ "${PW_VIRTUAL_DESKTOP}" == "1" ]] ; then
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+        if [[ "${PW_VIRTUAL_DESKTOP}" == "1" ]] ; then
+            [[ "${PW_SCREEN_RESOLUTION:-}" != *x* ]] && PW_SCREEN_RESOLUTION="1920x1080"
+            get_and_set_reg_file --add 'Software\Wine\Explorer\Desktops' 'PortProton' 'REG_SZ' "${PW_SCREEN_RESOLUTION}" "user"
+            get_and_set_reg_file --add 'Software\Wine\Explorer' 'Desktop' 'REG_SZ' "PortProton" "user"
+        else
+            get_and_set_reg_file --delete 'Software\Wine\Explorer' 'Desktop' '' '' "user"
+            get_and_set_reg_file --delete 'Software\Wine\Explorer\Desktops' 'PortProton' '' '' "user"
+        fi
+    elif [[ "${PW_VIRTUAL_DESKTOP}" == "1" ]] ; then
         PW_VD_TMP=(explorer "/desktop=PortProton,${PW_SCREEN_RESOLUTION}")
     fi
 
     [[ $PW_LOG != 1 ]] && debug_timer --start -s "PW_TIME_IN_GAME"
     printf '%s\n' 'PORTPROTONQT_GAME_LAUNCH_STARTED'
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] \
+    && [[ -n "${PW_RUN_AFTER_EXE:-}" ]] \
+    && [[ -f "${PW_RUN_AFTER_EXE}" ]] \
+    && [[ "${PW_RUN_AFTER_EXE,,}" =~ \.exe$ ]] \
+    && [[ "${PW_RUN_AFTER_EXE}" != "${PW_EXE_FILE}" ]]
+    then
+        printf -v PROTON_REMOTE_DEBUG_CMD '%q' "${PW_RUN_AFTER_EXE}"
+        export PROTON_REMOTE_DEBUG_CMD
+        export PRESSURE_VESSEL_FILESYSTEMS_RW="${PRESSURE_VESSEL_FILESYSTEMS_RW:+$PRESSURE_VESSEL_FILESYSTEMS_RW:}$(dirname "${PW_RUN_AFTER_EXE}")"
+    fi
+
+    if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+        local steamplay_ld_library_path steamplay_verb=waitforexitandrun
+        if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
+            steamplay_verb=run
+        fi
+        cd "${PATH_TO_GAME}" || fatal "${PATH_TO_GAME} not found"
+        steamplay_ld_library_path="${LD_LIBRARY_PATH}:${STEAM_RUNTIME_LIBRARY_PATH}:${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
+        ${PW_RUN_GAMESCOPE} \
+        env \
+        LD_LIBRARY_PATH="${steamplay_ld_library_path}" \
+        LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}${PW_LD_PRELOAD}" \
+        VK_ADD_IMPLICIT_LAYER_PATH="${PW_VK_LAYER_PATH}" \
+        VK_ADD_LAYER_PATH="${PW_VK_LAYER_PATH}" \
+        VK_INSTANCE_LAYERS="${PW_VK_INSTANCE_LAYERS}" \
+        ${PW_ADD_VAR_SLR} \
+        ${PW_GAMEMODERUN_SLR} \
+        ${PW_INHIBIT_SLR} \
+        ${PW_TASKSET_SLR} \
+        "${PROTON_RUNNER}" "$steamplay_verb" "${PW_STEAMPLAY_URI:-$PW_EXE_FILE}" "$@"
+        return $?
+    fi
+
     if [[ -n "${LAUNCH_URI}" ]] ; then
         export WINEFSYNC="1"
         pw_run start /high /b "${LAUNCH_URI}" &
@@ -4340,7 +4673,12 @@ EOF
         else
             case "${PW_EXE_FILE,,}" in
                 *.exe)
-                    pw_run "${PW_VD_TMP[@]}" ${WINE_WIN_START} "${PW_EXE_FILE}"
+                    if [[ -n "${PW_EPIC_WRAPPER_EXE:-}" ]] ; then
+                        pw_run "${PW_VD_TMP[@]}" "${PW_EPIC_WRAPPER_EXE}" \
+                            "${PW_EXE_FILE}" "$@"
+                    else
+                        pw_run "${PW_VD_TMP[@]}" ${WINE_WIN_START} "${PW_EXE_FILE}"
+                    fi
                 ;;
                 *.bat|*.cmd)
                     PW_USE_TERMINAL=1
@@ -4431,7 +4769,9 @@ gui_edit_db () {
     KEY_EDIT_DB_GUI=$RANDOM
     DISABLE_EDIT_DB_LIST=""
     PW_EDIT_DB_LIST=(PW_MANGOHUD PW_MANGOHUD_USER_CONF PW_VKBASALT PW_VKBASALT_USER_CONF
-    PW_VKBASALT_EFFECTS PW_VKBASALT_FFX_CAS PW_DGVOODOO2 PW_USE_SPECIALK
+    PW_VKBASALT_EFFECTS PW_VKBASALT_FFX_CAS PW_DGVOODOO2 PW_USE_SPECIALK PW_USE_RESHADE
+    PW_RESHADE_EXE PW_RESHADE_API PW_RESHADE_FONT PW_RESHADE_SCREENSHOT_PATH
+    PW_RESHADE_SCREENSHOT_KEY PW_RESHADE_OVERLAY_KEY PW_RESHADE_RENODX
     PW_USE_ESYNC PW_USE_FSYNC PW_USE_NTSYNC PW_USE_RAY_TRACING PW_USE_NVAPI_AND_DLSS PW_USE_OPTISCALER
     PW_USE_LS_FRAME_GEN PW_WINE_FULLSCREEN_FSR PW_HIDE_NVIDIA_GPU PW_VIRTUAL_DESKTOP PW_USE_TERMINAL
     PW_USE_GAMEMODE PW_USE_INHIBIT_SLEEP PW_USE_D3D_EXTRAS PW_FIX_VIDEO_IN_GAME PW_REDUCE_PULSE_LATENCY
@@ -4451,7 +4791,8 @@ gui_edit_db () {
         DISABLE_EDIT_DB_LIST+=" PW_USE_SUPPLIED_DXVK_VKD3D"
     fi
 
-    if [[ ! -f "${PW_WINELIB}/runtime/files/bin/vkcube" ]] \
+    if check_arm \
+    || [[ ! -f "${PW_WINELIB}/runtime/files/bin/vkcube" ]] \
     || [[ ! -f "${PW_WINELIB}/pressure-vessel/bin/pressure-vessel-wrap" ]]
     then
         DISABLE_EDIT_DB_LIST+=" PW_USE_RUNTIME"
@@ -4465,6 +4806,10 @@ gui_edit_db () {
         DISABLE_EDIT_DB_LIST+=" PW_VKBASALT PW_VKBASALT_USER_CONF PW_USE_RAY_TRACING PW_USE_OBS_VKCAPTURE PW_USE_GALLIUM_ZINK PW_USE_WINED3D_VULKAN"
     fi
     [[ "${PW_USE_SPECIALK}" == "1" ]] && DISABLE_EDIT_DB_LIST+=" PW_DGVOODOO2"
+    [[ "${PW_USE_RESHADE}" == "1" ]] && DISABLE_EDIT_DB_LIST+=" PW_USE_OPTISCALER"
+    if [[ "${PW_USE_OPTISCALER}" == "1" ]] ; then
+        DISABLE_EDIT_DB_LIST+=" PW_USE_RESHADE"
+    fi
 
     [[ ! -e "/dev/ntsync" ]] && DISABLE_EDIT_DB_LIST+=" PW_USE_NTSYNC"
 

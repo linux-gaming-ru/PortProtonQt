@@ -333,6 +333,9 @@ msgstr "粘贴"
 msgid "Select All"
 msgstr "全选"
 
+msgid "Press a button to choose"
+msgstr "按下按钮进行选择"
+
 msgid "Supported"
 msgstr "支持"
 
@@ -534,6 +537,9 @@ msgstr "启用 SpecialK（用于修复图形、延迟等问题的注入库）"
 
 msgid "Enable OptiScaler (replacement upscaler / frame generator)"
 msgstr "启用 OptiScaler（替代性升频器/帧生成器）"
+
+msgid "Enable ReShade post-processing"
+msgstr ""
 
 msgid "Enable Lossless Scaling frame generation (experimental)"
 msgstr "启用 Lossless Scaling 帧生成（实验性）"
@@ -811,6 +817,28 @@ msgstr "分钟。"
 msgid "sec."
 msgstr "秒。"
 
+msgid "File Explorer"
+msgstr "文件管理器"
+
+#, fuzzy
+msgid "Task Manager"
+msgstr "前缀管理器"
+
+msgid "Wine Configuration"
+msgstr "Wine 配置"
+
+msgid "Registry Editor"
+msgstr "注册表编辑器"
+
+msgid "Command Prompt"
+msgstr "命令提示符"
+
+msgid "Uninstaller"
+msgstr "卸载程序"
+
+msgid "Failed to start process."
+msgstr "启动进程失败。"
+
 #, fuzzy
 msgid "Pause Game"
 msgstr "启动游戏"
@@ -1057,9 +1085,6 @@ msgstr "搜索"
 
 msgid "Clear All"
 msgstr "全部清除"
-
-msgid "File Explorer"
-msgstr "文件管理器"
 
 msgid "Select"
 msgstr "选择"
@@ -1597,6 +1622,18 @@ msgstr "字体"
 msgid "Font"
 msgstr "字体"
 
+#, fuzzy
+msgid "Toggle overlay"
+msgstr "叠加层"
+
+#, fuzzy
+msgid "Cycle overlay position"
+msgstr "叠加层位置"
+
+#, fuzzy
+msgid "Cycle FPS limit"
+msgstr "FPS 限制"
+
 msgid "Top-left"
 msgstr "左上角"
 
@@ -1903,6 +1940,12 @@ msgstr "Wine 同步方法"
 msgid "VRAM usage"
 msgstr "VRAM 使用量"
 
+msgid "Preview"
+msgstr "预览"
+
+msgid "Failed to run preview."
+msgstr "运行预览失败。"
+
 msgid "Layout and limiter"
 msgstr "布局和限制器"
 
@@ -1930,9 +1973,6 @@ msgstr "扩展"
 msgid "Write system config"
 msgstr "写入系统配置"
 
-msgid "Preview"
-msgstr "预览"
-
 msgid "MangoHud switches"
 msgstr "MangoHud 开关"
 
@@ -1943,6 +1983,9 @@ msgid ""
 "Select one or more FPS presets. The values are saved into FPS_LIMIT and "
 "MangoHud will also show the active FPS limit."
 msgstr "选择一个或多个 FPS 预设。数值将保存到 FPS_LIMIT，MangoHud 也会显示当前生效的 FPS 限制。"
+
+msgid "Hotkeys"
+msgstr ""
 
 msgid "Additional comma-separated MangoHud options not covered by the GUI."
 msgstr "图形界面未覆盖的其他 MangoHud 选项（逗号分隔）。"
@@ -1965,8 +2008,27 @@ msgstr "系统 MangoHud 配置已写入。"
 msgid "Failed to write system MangoHud config."
 msgstr "写入系统 MangoHud 配置失败。"
 
-msgid "Failed to run preview."
-msgstr "运行预览失败。"
+msgid "Screenshots"
+msgstr ""
+
+msgid "Screenshot key"
+msgstr ""
+
+#, fuzzy
+msgid "Overlay key"
+msgstr "叠加层"
+
+#, fuzzy
+msgid "None"
+msgstr "无"
+
+#, fuzzy
+msgid "RenoDX catalog unavailable"
+msgstr "有可用更新"
+
+#, python-brace-format
+msgid "Toggle key: {0}"
+msgstr "切换键：{0}"
 
 msgid "Shaders"
 msgstr "着色器"
@@ -1977,13 +2039,6 @@ msgstr "AMD FidelityFX - 对比度自适应锐化"
 #, python-brace-format
 msgid "Sharpness: {0}"
 msgstr "锐度：{0}"
-
-msgid "Press a button to choose"
-msgstr "按下按钮进行选择"
-
-#, python-brace-format
-msgid "Toggle key: {0}"
-msgstr "切换键：{0}"
 
 msgid "Prefix Manager"
 msgstr "前缀管理器"
@@ -2008,6 +2063,13 @@ msgstr "组件安装成功。"
 
 msgid "Launched"
 msgstr "已启动"
+
+msgid "Saved"
+msgstr "已保存"
+
+#, fuzzy
+msgid "Save"
+msgstr "已保存"
 
 msgid "Bluetooth PIN code"
 msgstr "蓝牙 PIN 码"
@@ -2042,9 +2104,6 @@ msgstr "已断开连接"
 
 msgid "Protected"
 msgstr "受保护"
-
-msgid "Saved"
-msgstr "已保存"
 
 msgid "Mounted"
 msgstr "已挂载"
@@ -2431,9 +2490,6 @@ msgstr "第三方主题可能不安全"
 msgid "Hardware Settings"
 msgstr "硬件设置"
 
-msgid "GPU to use:"
-msgstr "要使用的 GPU："
-
 msgid "Proxy Settings"
 msgstr "代理设置"
 
@@ -2466,6 +2522,9 @@ msgstr "迁移旧版快捷方式"
 
 msgid "Clear Cache"
 msgstr "清除缓存"
+
+msgid "GPU to use:"
+msgstr "要使用的 GPU："
 
 msgid "Confirm Reset"
 msgstr "确认重置"
@@ -2639,18 +2698,6 @@ msgstr "删除主题失败。"
 msgid "Prefix:"
 msgstr "前缀："
 
-msgid "Wine Configuration"
-msgstr "Wine 配置"
-
-msgid "Registry Editor"
-msgstr "注册表编辑器"
-
-msgid "Command Prompt"
-msgstr "命令提示符"
-
-msgid "Uninstaller"
-msgstr "卸载程序"
-
 msgid "Create Prefix Backup"
 msgstr "创建前缀备份"
 
@@ -2662,9 +2709,6 @@ msgstr "删除前缀"
 
 msgid "Clear Prefix"
 msgstr "清除前缀"
-
-msgid "Failed to start process."
-msgstr "启动进程失败。"
 
 #, python-brace-format
 msgid "Are you sure you want to clear prefix '{}'?"

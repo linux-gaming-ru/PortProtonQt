@@ -344,6 +344,9 @@ msgstr "Вставить"
 msgid "Select All"
 msgstr "Выбрать всё"
 
+msgid "Press a button to choose"
+msgstr "Нажмите кнопку для выбора"
+
 msgid "Supported"
 msgstr "Поддерживается"
 
@@ -547,6 +550,9 @@ msgstr ""
 
 msgid "Enable OptiScaler (replacement upscaler / frame generator)"
 msgstr "Включить OptiScaler (замена апскейлера / генератора кадров)"
+
+msgid "Enable ReShade post-processing"
+msgstr ""
 
 msgid "Enable Lossless Scaling frame generation (experimental)"
 msgstr "Включить генерацию кадров Lossless Scaling + lsfg-vk (экспериментально)"
@@ -850,6 +856,28 @@ msgstr "мин."
 msgid "sec."
 msgstr "сек."
 
+msgid "File Explorer"
+msgstr "Проводник"
+
+#, fuzzy
+msgid "Task Manager"
+msgstr "Менеджер префиксов"
+
+msgid "Wine Configuration"
+msgstr "Конфигурация Wine"
+
+msgid "Registry Editor"
+msgstr "Редактор реестра"
+
+msgid "Command Prompt"
+msgstr "Командная строка"
+
+msgid "Uninstaller"
+msgstr "Удаление программ"
+
+msgid "Failed to start process."
+msgstr "Не удалось запустить процесс."
+
 msgid "Pause Game"
 msgstr "Приостановить игру"
 
@@ -1090,9 +1118,6 @@ msgstr "Поиск"
 
 msgid "Clear All"
 msgstr "Очистить выбранное"
-
-msgid "File Explorer"
-msgstr "Проводник"
 
 msgid "Select"
 msgstr "Выбрать"
@@ -1637,6 +1662,18 @@ msgstr "Размер шрифта"
 msgid "Font"
 msgstr "Шрифт"
 
+#, fuzzy
+msgid "Toggle overlay"
+msgstr "Наложение"
+
+#, fuzzy
+msgid "Cycle overlay position"
+msgstr "Положение MangoHud"
+
+#, fuzzy
+msgid "Cycle FPS limit"
+msgstr "Ограничение FPS"
+
 msgid "Top-left"
 msgstr "Слева сверху"
 
@@ -1943,6 +1980,12 @@ msgstr "Метод синхронизации Wine"
 msgid "VRAM usage"
 msgstr "Использование видеопамяти"
 
+msgid "Preview"
+msgstr "Предпросмотр"
+
+msgid "Failed to run preview."
+msgstr "Ошибка при запуске предпросмотра."
+
 msgid "Layout and limiter"
 msgstr "Компоновка и ограничения"
 
@@ -1970,9 +2013,6 @@ msgstr "Расширенный"
 msgid "Write system config"
 msgstr "Записать в системный конфиг"
 
-msgid "Preview"
-msgstr "Предпросмотр"
-
 msgid "MangoHud switches"
 msgstr "Настройки MangoHud"
 
@@ -1985,6 +2025,9 @@ msgid ""
 msgstr ""
 "Выберите один или несколько предустановленных профилей FPS. Значения будут "
 "сохранены в FPS_LIMIT, а также MangoHud отобразит активное ограничение FPS."
+
+msgid "Hotkeys"
+msgstr ""
 
 msgid "Additional comma-separated MangoHud options not covered by the GUI."
 msgstr "Дополнительные параметры MangoHud (через запятую), отсутствующие в GUI."
@@ -2007,8 +2050,27 @@ msgstr "Конфигурация MangoHud записана в системный
 msgid "Failed to write system MangoHud config."
 msgstr "Ошибка при записи конфигурации MangoHud."
 
-msgid "Failed to run preview."
-msgstr "Ошибка при запуске предпросмотра."
+msgid "Screenshots"
+msgstr ""
+
+msgid "Screenshot key"
+msgstr ""
+
+#, fuzzy
+msgid "Overlay key"
+msgstr "Наложение"
+
+#, fuzzy
+msgid "None"
+msgstr "отсутствует"
+
+#, fuzzy
+msgid "RenoDX catalog unavailable"
+msgstr "Доступно обновление"
+
+#, python-brace-format
+msgid "Toggle key: {0}"
+msgstr "Клавиша переключения: {0}"
 
 msgid "Shaders"
 msgstr "Шейдеры"
@@ -2019,13 +2081,6 @@ msgstr "AMD FidelityFX — адаптивная резкость с учетом
 #, python-brace-format
 msgid "Sharpness: {0}"
 msgstr "Резкость: {0}"
-
-msgid "Press a button to choose"
-msgstr "Нажмите кнопку для выбора"
-
-#, python-brace-format
-msgid "Toggle key: {0}"
-msgstr "Клавиша переключения: {0}"
 
 msgid "Prefix Manager"
 msgstr "Менеджер префиксов"
@@ -2050,6 +2105,13 @@ msgstr "Компоненты успешно установлены."
 
 msgid "Launched"
 msgstr "Запуск"
+
+msgid "Saved"
+msgstr "Сохранено"
+
+#, fuzzy
+msgid "Save"
+msgstr "Сохранено"
 
 msgid "Bluetooth PIN code"
 msgstr "ПИН-код Bluetooth"
@@ -2084,9 +2146,6 @@ msgstr "Отключено"
 
 msgid "Protected"
 msgstr "Защищенный"
-
-msgid "Saved"
-msgstr "Сохранено"
 
 msgid "Mounted"
 msgstr "Смонтировано"
@@ -2446,9 +2505,6 @@ msgstr "сторонние темы могут быть небезопасны"
 msgid "Hardware Settings"
 msgstr "Настройки оборудования"
 
-msgid "GPU to use:"
-msgstr "Выбор видеокарты:"
-
 msgid "Proxy Settings"
 msgstr "Настройки прокси"
 
@@ -2481,6 +2537,9 @@ msgstr "Перенести старые ярлыки"
 
 msgid "Clear Cache"
 msgstr "Очистить кэш"
+
+msgid "GPU to use:"
+msgstr "Выбор видеокарты:"
 
 msgid "Confirm Reset"
 msgstr "Подтверждение сброса"
@@ -2652,18 +2711,6 @@ msgstr "Не удалось удалить тему."
 msgid "Prefix:"
 msgstr "Префикс:"
 
-msgid "Wine Configuration"
-msgstr "Конфигурация Wine"
-
-msgid "Registry Editor"
-msgstr "Редактор реестра"
-
-msgid "Command Prompt"
-msgstr "Командная строка"
-
-msgid "Uninstaller"
-msgstr "Удаление программ"
-
 msgid "Create Prefix Backup"
 msgstr "Создать резервную копию префикса"
 
@@ -2675,9 +2722,6 @@ msgstr "Удалить Префикс"
 
 msgid "Clear Prefix"
 msgstr "Очистить Префикс"
-
-msgid "Failed to start process."
-msgstr "Не удалось запустить процесс."
 
 #, python-brace-format
 msgid "Are you sure you want to clear prefix '{}'?"

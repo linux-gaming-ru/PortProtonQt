@@ -142,6 +142,7 @@ install_data(
    'dialogs/settings_mangohud.py',
    'dialogs/mangohud_preview_renderer.py',
    'dialogs/settings_gamescope.py',
+   'dialogs/settings_reshade.py',
    'dialogs/settings_vkbasalt.py',
    'dialogs/proton_manager.py',
    'dialogs/prefix_backup.py',

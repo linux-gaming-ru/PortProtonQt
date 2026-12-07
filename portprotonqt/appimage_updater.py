@@ -30,7 +30,7 @@ APPIMAGE_UPDATE_TIMEOUT = 900
 APPIMAGE_UPDATE_START_DELAY_MS = 5000
 EXECUTABLE_MODE = 0o755
 GITHUB_UPDATE_INFO = (
-    "gh-releases-zsync|linux-gaming-ru|PortProtonQt|latest|*x86_64.AppImage.zsync"
+    "gh-releases-zsync|linux-gaming-ru|PortProtonQt|latest|*{arch}.AppImage.zsync"
 )
 CHANGELOG_URL = (
     "https://git.linux-gaming.ru/Linux-Gaming/PortProtonQt/raw/branch/main/"
@@ -336,7 +336,9 @@ class AppImageUpdateWorker(QThread):
             return
 
         selected_info = (
-            "" if get_user_conf_setting("MIRROR") == "CLOUD" else GITHUB_UPDATE_INFO
+            ""
+            if get_user_conf_setting("MIRROR") == "CLOUD"
+            else GITHUB_UPDATE_INFO.format(arch=_get_appimage_arch())
         )
         check_code = self._check_for_update(tool_path, appimage_path, selected_info)
 

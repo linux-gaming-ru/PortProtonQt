@@ -459,21 +459,25 @@ def test_is_authenticated_requires_token_and_user_id(monkeypatch) -> None:
     assert api.is_authenticated() is True
 
 
-def test_ensure_gogdl_downloads_matching_architecture(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(("machine", "arch"), [("x86_64", "x86_64"), ("aarch64", "arm64"), ("arm64", "arm64")])
+def test_ensure_gogdl_downloads_matching_architecture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str, arch: str
+) -> None:
     api = GOGAPI()
     api.data_dir = tmp_path
     api.bin_dir = tmp_path / "bin"
-    asset = {"name": "gogdl_linux_x86_64"}
+    assets = [{"name": "gogdl_linux_x86_64"}, {"name": "gogdl_linux_arm64"}]
     response = Mock()
-    response.json.return_value = {"assets": [asset], "tag_name": "v1.2.1"}
-    monkeypatch.setattr("portprotonqt.gog_api.platform.machine", lambda: "x86_64")
+    response.json.return_value = {"assets": assets, "tag_name": "v1.2.1"}
+    monkeypatch.setattr("portprotonqt.gog_api.platform.machine", lambda: machine)
     monkeypatch.setattr("portprotonqt.gog_api.requests.get", lambda *args, **kwargs: response)
     monkeypatch.setattr(
         api, "_install_gogdl_release",
         lambda selected, tag: f'{selected["name"]}:{tag}',
     )
 
-    assert api.ensure_gogdl() == "gogdl_linux_x86_64:v1.2.1"
+    monkeypatch.setattr(api, "get_gogdl_path", lambda: None)
+    assert api.ensure_gogdl() == f"gogdl_linux_{arch}:v1.2.1"
 
 
 def test_update_gogdl_skips_current_release(tmp_path: Path, monkeypatch) -> None:

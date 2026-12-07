@@ -138,6 +138,7 @@ class SteamGameScanWorker(QThread):
             self.error = str(error)
 
 
+
 class MainWindow(
     MainWindowControlHintsMixin,
     MainWindowAutoInstallTabMixin,
@@ -3287,8 +3288,9 @@ class MainWindow(
             self._finish_silent_launch()
             return
         try:
+            wrapper = shlex.join([self.start_sh[0], "--epic-wrapper"])
             command = self.egs_api.build_command([
-                "launch", app_id, "--json", "--wrapper", self.start_sh[0],
+                "launch", app_id, "--json", "--wrapper", wrapper,
                 "--no-wine", "--skip-version-check",
             ])
             self._warn_cyrillic_launch_paths(target)

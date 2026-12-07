@@ -330,6 +330,9 @@ msgstr ""
 msgid "Select All"
 msgstr ""
 
+msgid "Press a button to choose"
+msgstr ""
+
 msgid "Supported"
 msgstr ""
 
@@ -524,6 +527,9 @@ msgid "Enable SpecialK (injection library for fixing graphics, latency and more)
 msgstr ""
 
 msgid "Enable OptiScaler (replacement upscaler / frame generator)"
+msgstr ""
+
+msgid "Enable ReShade post-processing"
 msgstr ""
 
 msgid "Enable Lossless Scaling frame generation (experimental)"
@@ -773,6 +779,27 @@ msgstr ""
 msgid "sec."
 msgstr ""
 
+msgid "File Explorer"
+msgstr ""
+
+msgid "Task Manager"
+msgstr ""
+
+msgid "Wine Configuration"
+msgstr ""
+
+msgid "Registry Editor"
+msgstr ""
+
+msgid "Command Prompt"
+msgstr ""
+
+msgid "Uninstaller"
+msgstr ""
+
+msgid "Failed to start process."
+msgstr ""
+
 msgid "Pause Game"
 msgstr ""
 
@@ -1008,9 +1035,6 @@ msgid "Search"
 msgstr ""
 
 msgid "Clear All"
-msgstr ""
-
-msgid "File Explorer"
 msgstr ""
 
 msgid "Select"
@@ -1539,6 +1563,15 @@ msgstr ""
 msgid "Font"
 msgstr ""
 
+msgid "Toggle overlay"
+msgstr ""
+
+msgid "Cycle overlay position"
+msgstr ""
+
+msgid "Cycle FPS limit"
+msgstr ""
+
 msgid "Top-left"
 msgstr ""
 
@@ -1845,6 +1878,12 @@ msgstr ""
 msgid "VRAM usage"
 msgstr ""
 
+msgid "Preview"
+msgstr ""
+
+msgid "Failed to run preview."
+msgstr ""
+
 msgid "Layout and limiter"
 msgstr ""
 
@@ -1872,9 +1911,6 @@ msgstr ""
 msgid "Write system config"
 msgstr ""
 
-msgid "Preview"
-msgstr ""
-
 msgid "MangoHud switches"
 msgstr ""
 
@@ -1884,6 +1920,9 @@ msgstr ""
 msgid ""
 "Select one or more FPS presets. The values are saved into FPS_LIMIT and "
 "MangoHud will also show the active FPS limit."
+msgstr ""
+
+msgid "Hotkeys"
 msgstr ""
 
 msgid "Additional comma-separated MangoHud options not covered by the GUI."
@@ -1907,7 +1946,23 @@ msgstr ""
 msgid "Failed to write system MangoHud config."
 msgstr ""
 
-msgid "Failed to run preview."
+msgid "Screenshots"
+msgstr ""
+
+msgid "Screenshot key"
+msgstr ""
+
+msgid "Overlay key"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "RenoDX catalog unavailable"
+msgstr ""
+
+#, python-brace-format
+msgid "Toggle key: {0}"
 msgstr ""
 
 msgid "Shaders"
@@ -1918,13 +1973,6 @@ msgstr ""
 
 #, python-brace-format
 msgid "Sharpness: {0}"
-msgstr ""
-
-msgid "Press a button to choose"
-msgstr ""
-
-#, python-brace-format
-msgid "Toggle key: {0}"
 msgstr ""
 
 msgid "Prefix Manager"
@@ -1949,6 +1997,12 @@ msgid "Components installed successfully."
 msgstr ""
 
 msgid "Launched"
+msgstr ""
+
+msgid "Saved"
+msgstr ""
+
+msgid "Save"
 msgstr ""
 
 msgid "Bluetooth PIN code"
@@ -1983,9 +2037,6 @@ msgid "Disconnected"
 msgstr ""
 
 msgid "Protected"
-msgstr ""
-
-msgid "Saved"
 msgstr ""
 
 msgid "Mounted"
@@ -2348,9 +2399,6 @@ msgstr ""
 msgid "Hardware Settings"
 msgstr ""
 
-msgid "GPU to use:"
-msgstr ""
-
 msgid "Proxy Settings"
 msgstr ""
 
@@ -2382,6 +2430,9 @@ msgid "Migrate legacy shortcuts"
 msgstr ""
 
 msgid "Clear Cache"
+msgstr ""
+
+msgid "GPU to use:"
 msgstr ""
 
 msgid "Confirm Reset"
@@ -2555,18 +2606,6 @@ msgstr ""
 msgid "Prefix:"
 msgstr ""
 
-msgid "Wine Configuration"
-msgstr ""
-
-msgid "Registry Editor"
-msgstr ""
-
-msgid "Command Prompt"
-msgstr ""
-
-msgid "Uninstaller"
-msgstr ""
-
 msgid "Create Prefix Backup"
 msgstr ""
 
@@ -2577,9 +2616,6 @@ msgid "Delete Prefix"
 msgstr ""
 
 msgid "Clear Prefix"
-msgstr ""
-
-msgid "Failed to start process."
 msgstr ""
 
 #, python-brace-format

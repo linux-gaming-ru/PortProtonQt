@@ -2,6 +2,11 @@
 
 set -eu
 
+# The emulated action sources this script from the checkout root.
+if [ -f .appimage-build-args ]; then
+    cd build-aux/AppImage
+fi
+
 ARCH="$(uname -m)"
 VERSION="$(cat ~/version)"
 export ARCH VERSION
@@ -9,6 +14,9 @@ export OUTPATH=./dist
 export DESKTOP=/usr/share/applications/ru.linux_gaming.PortProtonQt.desktop
 export ICON=/usr/share/icons/hicolor/scalable/apps/ru.linux_gaming.PortProtonQt.svg
 export OUTNAME=PortProtonQt-"$VERSION"-anylinux-"$ARCH".AppImage
+if [ "$ARCH" = aarch64 ]; then
+    OUTNAME=PortProtonQt-"$VERSION"-anylinux-experimental-"$ARCH".AppImage
+fi
 export UPINFO="gitea-releases-zsync|git.linux-gaming.ru|Linux-Gaming|PortProtonQt|latest|*$ARCH.AppImage.zsync"
 export DEPLOY_OPENGL=1
 export DEPLOY_SDL=1

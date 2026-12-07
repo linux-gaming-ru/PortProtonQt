@@ -460,8 +460,12 @@ def add_steam_compat_tool(force_install: bool = False) -> bool:
 
     # Create portproton launch script
     portproton_script = compat_tools_dir / "portproton"
-    portproton_script.write_text('''#!/usr/bin/env bash
-
+    venv_launcher = Path(sys.prefix) / "bin" / "portprotonqt"
+    default_launcher = str(venv_launcher) if sys.prefix != sys.base_prefix and venv_launcher.is_file() else ""
+    portproton_script.write_text(
+        '#!/usr/bin/env bash\n'
+        f'ppqt_registered_launcher={shlex.quote(default_launcher)}\n'
+        '''
 # Remove Steam Runtime libraries
 unset LD_LIBRARY_PATH
 
@@ -476,26 +480,25 @@ esac
 
 launch_target="${launch_args[0]:-}"
 exe_name="$(basename "$launch_target")"
-exe_dir="$(dirname "$launch_target")"
 
-# Ignore specific executables
-if [[ "$exe_name" == "iscriptevaluator.exe" ]] \\
-|| [[ "$exe_name" == "d3ddriverquery64.exe" ]]
-then
+# Ignore the driver query, but let Steam run its install script evaluator.
+if [[ "$exe_name" == "d3ddriverquery64.exe" ]]; then
     exit 0
 fi
 
 # Activate virtual environment if available
+ppqt_launcher="${PPQT_BIN_PATH:-}"
 if [[ -n "$PPQT_VENV_PATH" ]]; then
-    cd "$PPQT_VENV_PATH" || exit 1
-    source .venv/bin/activate || exit 1
+    source "$PPQT_VENV_PATH/.venv/bin/activate" || exit 1
+elif [[ -z "$ppqt_launcher" && -x "$ppqt_registered_launcher" ]]; then
+    ppqt_launcher="$ppqt_registered_launcher"
 fi
 
 if [[ "$UPDATE_CT_PPQT" != "1" ]]; then
     export UPDATE_CT_PPQT="1"
     full_command_line=("$(realpath "$0")" "$@")
-    if [[ -n "$PPQT_BIN_PATH" ]]; then
-        "$PPQT_BIN_PATH" --reinstall-steam-compat-tool
+    if [[ -n "$ppqt_launcher" ]]; then
+        "$ppqt_launcher" --reinstall-steam-compat-tool
     elif command -v flatpak >/dev/null 2>&1 && flatpak info ru.linux_gaming.PortProtonQt >/dev/null 2>&1; then
         flatpak run ru.linux_gaming.PortProtonQt --reinstall-steam-compat-tool
     else
@@ -505,55 +508,9 @@ if [[ "$UPDATE_CT_PPQT" != "1" ]]; then
     exit 0
 fi
 
-# Copy PPDB file from steam_scripts to exe directory if it exists
-# Steam passes the appid via SteamAppId environment variable
-if [[ -n "$SteamAppId" ]]; then
-    # Get PortProton directory from config file or Flatpak defaults
-    portproton_dir=""
-    new_config_file="$HOME/.config/PortProtonQt.conf"
-    legacy_config_file="$HOME/.config/PortProton.conf"
-    new_flatpak_id="ru.linux_gaming.PortProtonQt"
-    legacy_flatpak_id="ru.linux_gaming.PortProton"
-    new_flatpak_config_file="$HOME/.var/app/$new_flatpak_id/config/PortProtonQt.conf"
-    new_flatpak_dir="$HOME/.var/app/$new_flatpak_id/data"
-    legacy_flatpak_dir="$HOME/.var/app/$legacy_flatpak_id/data"
-
-    if [[ -f "$new_config_file" ]]; then
-        portproton_dir="$(awk -F'= ' '/^portdata_path/ {print $2; exit}' "$new_config_file" | tr -d '\\n')"
-    fi
-
-    if [[ -z "$portproton_dir" ]] || [[ ! -d "$portproton_dir" ]]; then
-        if [[ -f "$legacy_config_file" ]]; then
-            portproton_dir="$(cat "$legacy_config_file" | tr -d '\\n')"
-        fi
-    fi
-
-    if [[ -z "$portproton_dir" ]] || [[ ! -d "$portproton_dir" ]]; then
-        if [[ -f "$new_flatpak_config_file" ]]; then
-            portproton_dir="$(awk -F'= ' '/^portdata_path/ {print $2; exit}' "$new_flatpak_config_file" | tr -d '\\n')"
-        fi
-    fi
-
-    if [[ -z "$portproton_dir" ]] || [[ ! -d "$portproton_dir" ]]; then
-        if [[ -d "$new_flatpak_dir" ]]; then
-            portproton_dir="$new_flatpak_dir"
-        elif [[ -d "$legacy_flatpak_dir" ]]; then
-            portproton_dir="$legacy_flatpak_dir"
-        fi
-    fi
-
-    ppdb_source="$portproton_dir/steam_scripts/${SteamAppId}.exe.ppdb"
-    ppdb_dest="$exe_dir/${exe_name}.ppdb"
-
-    if [[ -f "$ppdb_source" ]]; then
-        cp "$ppdb_source" "$ppdb_dest"
-        echo "Copied PPDB from $ppdb_source to $ppdb_dest"
-    fi
-fi
-
-# Use AppImage if specified, then Flatpak if installed, otherwise use portprotonqt from PATH
-if [[ -n "$PPQT_BIN_PATH" ]]; then
-    "$PPQT_BIN_PATH" --debug-level INFO -- "${launch_args[@]}"
+# Use an explicit or registered launcher before the Flatpak and PATH fallbacks.
+if [[ -n "$ppqt_launcher" ]]; then
+    "$ppqt_launcher" --debug-level INFO -- "${launch_args[@]}"
 elif command -v flatpak >/dev/null 2>&1 && flatpak info ru.linux_gaming.PortProtonQt >/dev/null 2>&1; then
     flatpak run ru.linux_gaming.PortProtonQt --debug-level INFO -- "${launch_args[@]}"
 else

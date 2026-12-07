@@ -97,7 +97,9 @@ class EGSAPI:
 
     def _get_latest_legendary_release(self) -> tuple[dict, str]:
         """Return the matching Legendary asset and release tag."""
-        architecture = {"x86_64": "x86_64", "aarch64": "arm64"}.get(
+        architecture = {
+            "x86_64": "x86_64", "aarch64": "arm64", "arm64": "arm64"
+        }.get(
             platform.machine()
         )
         if not architecture:

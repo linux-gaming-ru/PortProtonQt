@@ -158,7 +158,7 @@ def test_game_launch_marker_is_emitted_for_wine_and_proton() -> None:
     )
 
     marker = "printf '%s\\n' 'PORTPROTONQT_GAME_LAUNCH_STARTED'"
-    assert helper.count(marker) == 2
+    assert helper.count(marker) == 1
 
 
 def test_user_conf_get_without_name_lists_active_values(tmp_path: Path) -> None:
@@ -455,3 +455,322 @@ def test_run_after_command_placeholder_preserves_arguments_and_status(
     )
     assert result.returncode == exit_code, result.stderr
     assert result.stdout == "yes\nаргумент с пробелами\n$(false)\n\n"
+
+
+def test_wine_session_missing_returns_distinct_status(tmp_path: Path) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    definition = helper.split("pw_session_tool () {", 1)[1].split("pw_launch_wrapper () {", 1)[0]
+    script = "pw_session_tool () {" + definition + '''
+print_error () { echo "$@" >&2; }
+sleep () { return 0; }
+pw_session_tool taskmgr 1
+'''
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False,
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path)},
+    )
+
+    assert result.returncode == 2
+
+
+@mark.parametrize("tool", ["winecfg", "regedit", "winefile", "cmd", "uninstaller", "taskmgr"])
+def test_wine_session_tool_standalone_uses_selected_wine_and_prefix(tmp_path: Path, tool: str) -> None:
+    start = Path("build-aux/share/portproton/scripts/start.sh").read_text()
+    block = start.split("    --wine-session-tool)\n", 1)[1].split("    --winetricks-list-all)", 1)[0]
+    script = '''
+get_wine_and_pfx () { printf '%s\\n' "$@"; }
+start_portproton () { mkdir -p "$PORT_DATA_PATH/data/prefixes/$PW_PREFIX_NAME/drive_c"; echo start; }
+pw_run () { printf '%s\\n' "$@"; }
+stop_portproton () { echo stop; }
+''' + 'case "$1" in --wine-session-tool)\n' + block + '\nesac\n'
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", "--wine-session-tool", tool, "WINE_LG", "MY_PREFIX"],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path), "PW_PREFIX_NAME": "MY_PREFIX"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["WINE_LG", "MY_PREFIX", "start", tool, "stop"]
+
+
+@mark.parametrize("tool", ["winefile", "taskmgr", "winecfg", "regedit", "cmd", "uninstaller"])
+@mark.parametrize("tool_exit_code", [0, 2])
+def test_wine_session_tools_reuse_prefix_without_game_options(
+    tmp_path: Path, tool: str, tool_exit_code: int,
+) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    definitions = helper.split("pw_save_session_env () {", 1)[1].split("pw_launch_wrapper () {", 1)[0]
+    script = "pw_save_session_env () {" + definitions + '''
+print_error () { echo "$@" >&2; }
+pw_run () {
+    printf '%s\\n' "$1" "$WINEPREFIX" "${PW_USE_TERMINAL:-0}" "${LAUNCH_PARAMETERS:-}" \\
+        "${PW_RUN_AFTER_EXE:-}" "${PW_RUN_GAMESCOPE:-}" "$PW_TMPFS_PATH"
+    return "$TOOL_EXIT_CODE"
+}
+PW_TERM="test-terminal"
+export PW_START_PID="$$" WINEPREFIX="$PORT_DATA_PATH/prefix with spaces"
+export LAUNCH_PARAMETERS="--game-only" PW_RUN_AFTER_EXE=trainer.exe PW_RUN_GAMESCOPE=gamescope
+pw_save_session_env || exit 2
+pw_session_tool "$1"
+'''
+    (tmp_path / "prefix with spaces/drive_c").mkdir(parents=True)
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", tool], capture_output=True, text=True,
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path),
+             "TOOL_EXIT_CODE": str(tool_exit_code)}, check=False,
+    )
+
+    assert result.returncode == int(tool_exit_code != 0), result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[:6] == [tool, str(tmp_path / "prefix with spaces"), "1" if tool == "cmd" else "0", "", "", ""]
+    assert Path(lines[6]).is_dir()
+    assert Path(lines[6]).stat().st_mode & 0o777 == 0o700
+    session = next((tmp_path / "data/tmp").glob("wine-session-*/session.env"))
+    assert session.stat().st_mode & 0o777 == 0o600
+    assert 'declare -x PW_TERM="test-terminal"' in session.read_text()
+
+
+@mark.parametrize("unsafe_directory", [False, True])
+def test_wine_session_save_does_not_follow_symlinks(tmp_path: Path, unsafe_directory: bool) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    definition = helper.split("pw_save_session_env () {", 1)[1].split("pw_remove_session_env () {", 1)[0]
+    session_dir = tmp_path / "data/tmp" / f"wine-session-{os.getuid()}"
+    session_dir.parent.mkdir(parents=True)
+    victim = tmp_path / "victim"
+    victim.write_text("keep this")
+    if unsafe_directory:
+        target = tmp_path / "other-directory"
+        target.mkdir(mode=0o700)
+        session_dir.symlink_to(target, target_is_directory=True)
+    else:
+        session_dir.mkdir(mode=0o700)
+        (session_dir / "session.env").symlink_to(victim)
+    result = subprocess.run(
+        ["bash", "-c", "pw_save_session_env () {" + definition + "\npw_save_session_env"],
+        capture_output=True, text=True,
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path)}, check=False,
+    )
+
+    assert victim.read_text() == "keep this"
+    assert result.returncode == (1 if unsafe_directory else 0), result.stderr
+    if not unsafe_directory:
+        assert not (session_dir / "session.env").is_symlink()
+
+
+def test_wine_session_tool_rejects_unknown_tool_before_reading_environment(tmp_path: Path) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    definition = helper.split("pw_session_tool () {", 1)[1].split("pw_launch_wrapper () {", 1)[0]
+    script = "pw_session_tool () {" + definition + '''
+print_error () { echo "$@" >&2; }
+sleep () { exit 99; }
+pw_session_tool '../../other-command'
+'''
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True,
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path)}, check=False,
+    )
+
+    assert result.returncode == 1
+    assert "Unsupported Wine tool" in result.stderr
+
+
+def test_wine_session_cleanup_preserves_newer_session(tmp_path: Path) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    definitions = helper.split("pw_save_session_env () {", 1)[1].split("pw_session_tool () {", 1)[0]
+    script = "pw_save_session_env () {" + definitions + '''
+export PW_START_PID="$$"
+pw_save_session_env || exit 2
+PW_START_PID=99999999
+pw_remove_session_env
+[[ -f "$PORT_DATA_PATH/data/tmp/wine-session-$(id -u)/session.env" ]] || exit 3
+PW_START_PID="$$"
+pw_remove_session_env
+[[ ! -e "$PORT_DATA_PATH/data/tmp/wine-session-$(id -u)/session.env" ]]
+'''
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True,
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path)}, check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+@mark.parametrize("arch", [32, 64])
+def test_reshade_switches_between_proxy_and_specialk_plugin(tmp_path: Path, arch: int) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    functions = "".join(
+        name + " () {" + helper.split(name + " () {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        for name in ("pw_specialk_sync_files", "pw_reshade_sync_files")
+    )
+    prepare = "pw_reshade_prepare_runtime () ("
+    functions += prepare + helper.split(prepare, 1)[1].split("\n)\n", 1)[0] + "\n)\n"
+    game = tmp_path / "game"
+    game.mkdir()
+    exe = game / "game.exe"
+    exe.touch()
+    runtime = tmp_path / "reshade_windows/reshade/1_full"
+    (runtime / "shader_pack/Shaders").mkdir(parents=True)
+    for path in ("ReShade32.dll", "ReShade64.dll", "ReShade32.json", "ReShade64.json"):
+        (runtime / path).write_text("reshade")
+    for path in ("d3dcompiler_47.dll", "d3d8.dll"):
+        (runtime / path).touch()
+    (game / "reshade_version").write_text("1_Addon\nd3d9.dll\n")
+    (game / "ReShadePreset.ini").write_text("preset")
+    sk = tmp_path / "specialk/specialk-1"
+    sk.mkdir(parents=True)
+    (sk / f"SpecialK{arch}.dll").write_text("specialk")
+    launch_calls = helper.split("    pw_optiscaler_sync_files\n", 1)[1].split("\n\n", 1)[0]
+    script = functions + "sync_files() {\n" + launch_calls + "\n}\n" + '''
+file() { [[ "$TEST_ARCH" != 64 ]] || echo x86-64; }
+python_module() { printf 'HIGHEST_DX=DirectX 9\\nUSES_OGL=false\\nUSES_VULKAN=false\\n'; }
+try_remove_file() { rm -f -- "$1"; }
+try_force_link_file() { ln -sfnT -- "$1" "$2"; }
+try_force_link_dir() { try_force_link_file "$@"; }
+pw_specialk_set_ini_value() { :; }
+var_winedlloverride_update() { :; }
+plugin="$PATH_TO_GAME/ReShade${TEST_ARCH}.dll"
+proxy="$PATH_TO_GAME/d3d9.dll"
+PW_USE_SPECIALK=0 sync_files
+[[ $(<"$PATH_TO_GAME/ReShadePreset.ini") == preset ]] || exit 5
+[[ -f "$proxy" && ! -L "$proxy" && $(<"$proxy") == reshade && ! -e "$plugin" ]] || exit 1
+PW_USE_SPECIALK=1 sync_files
+[[ $(<"$proxy") == specialk && -f "$plugin" && ! -L "$plugin" && $(<"$plugin") == reshade ]] || exit 2
+PW_USE_SPECIALK=0 sync_files
+[[ -f "$proxy" && ! -L "$proxy" && $(<"$proxy") == reshade && ! -e "$plugin" ]] || exit 3
+printf manual > "$plugin"
+PW_USE_SPECIALK=1 sync_files
+PW_USE_SPECIALK=0 sync_files
+[[ $(<"$plugin") == manual ]] || exit 4
+'''
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False,
+        env={"PATH": os.defpath, "PATH_TO_GAME": str(game), "PW_EXE_FILE": str(exe),
+             "PW_PLUGINS_PATH": str(tmp_path), "TEST_ARCH": str(arch),
+             "PW_USE_RESHADE": "1", "PW_RESHADE_VER": "1", "PW_SPECIALK_VER": "1"},
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_epic_wrapper_uses_configured_cloud_mirror(tmp_path: Path) -> None:
+    script = r'''
+source "$1"
+PORT_WINE_TMP_PATH="$2"
+PW_EPIC_WRAPPER_VER=0.4
+MIRROR=CLOUD
+url_cloud=https://cloud.linux-gaming.ru/portproton
+check_gamescope_session() { return 1; }
+curl() {
+    [[ "${@: -3:1}" == "$url_cloud/EGS_WRAPPER_0.4.exe" && "${@: -2:1}" == -o ]] || return 2
+    [[ "${@: -1}" == "$PW_EPIC_WRAPPER_EXE" ]] || return 2
+    printf wrapper > "$PW_EPIC_WRAPPER_EXE"
+}
+try_check_sha256sum() { [[ "$1" == "$url_cloud/EGS_WRAPPER_0.4.exe" ]]; }
+fatal() { exit 1; }
+prepare_epic_wrapper || exit 2
+[[ $(<"$PW_EPIC_WRAPPER_EXE") == wrapper ]]
+'''
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", "build-aux/share/portproton/scripts/functions_helper", str(tmp_path)],
+        capture_output=True, text=True, check=False,
+        env={"PATH": os.defpath, "HOME": str(tmp_path)},
+    )
+    assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+
+
+def test_reshade_bundle_is_cached_only_after_both_extractions(tmp_path: Path) -> None:
+    script = r'''
+source "$1"
+PW_RESHADE_VER=6.8.0
+package=ReShade_6.8.0_full
+runtime="$2/reshade/6.8.0_full"
+try_download() {
+    [[ "$#" == 2 && "$1" == "https://github.com/Castro-Fidel/vulkan/releases/download/$package/$package.tar.xz" ]] || return 1
+    touch "$2"
+    echo download >> "$download_log"
+}
+unpack() {
+    [[ "$3" == silent && -f "$1" ]] || return 1
+    if [[ "$1" == "$2/$package.tar.xz" ]]; then
+        mkdir -p "$2/$package/shader_pack/"{Shaders,Textures}
+        touch "$2/$package/ReShade_Setup_6.8.0_Addon.exe"
+        printf x | tee "$2/$package/"{d3d8.dll,d3dcompiler_47.dll} >/dev/null
+    elif [[ "$1" == "$2/ReShade_Setup_6.8.0_Addon.exe" ]]; then
+        printf x | tee "$2/"ReShade{32,64}.{dll,json} >/dev/null
+        [[ "$fail_extract" != 1 ]]
+    else
+        return 1
+    fi
+}
+download_log="$2/downloads"
+fail_extract=1 pw_reshade_prepare_runtime "$runtime" && exit 1
+[[ ! -e "$runtime" && -z $(find "${runtime%/*}" -mindepth 1 -print) ]] || exit 2
+pw_reshade_prepare_runtime "$runtime" || exit 3
+pw_reshade_prepare_runtime "$runtime" || exit 4
+[[ $(wc -l < "$download_log") == 2 ]] || exit 5
+[[ -s "$runtime/ReShade64.json" && -d "$runtime/shader_pack/Textures" ]] || exit 6
+[[ ! -e "$runtime/ReShade_Setup_6.8.0_Addon.exe" ]] || exit 7
+'''
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", "build-aux/share/portproton/scripts/functions_helper", str(tmp_path)],
+        capture_output=True, text=True, check=False, env={"PATH": os.defpath},
+    )
+    assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+
+
+def test_reshade_renodx_download_and_disable(tmp_path: Path) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    marker = '    local renodx_url='
+    block = marker + helper.split(marker, 1)[1].split('\n    [[ "$PW_USE_RESHADE" != 1 ]]', 1)[0]
+    manual = tmp_path / "renodx-manual.addon64"
+    manual.write_bytes(b"manual")
+    script = (
+        'try_download() { [[ "$1" == "$PW_RESHADE_RENODX" && "$3" == no_mirror ]] && printf test-addon > "$2"; }\n'
+        'print_warning() { echo "$*" >&2; }\n'
+        'try_remove_file() { rm -f -- "$1"; }\n'
+        'sync_files() { local arch=64;\n' + block + '\n}\n'
+        'PW_USE_RESHADE=1 sync_files\n'
+        'files=("$PATH_TO_GAME"/PortProton-RenoDX-*.addon64)\n'
+        '[[ ${#files[@]} == 1 && $(<"${files[0]}") == test-addon ]]\n'
+        'PW_USE_RESHADE=0 sync_files\n'
+        '[[ ! -e "${files[0]}" ]]\n'
+    )
+    result = subprocess.run(
+        ["bash", "-ec", script],
+        env={"PATH": os.defpath, "PATH_TO_GAME": str(tmp_path),
+             "PW_RESHADE_RENODX": "https://example.github.io/renodx/game.addon64"},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert manual.read_bytes() == b"manual"
+
+
+@mark.parametrize("steam_play", [False, True])
+def test_reshade_font_link_stays_inside_prefix(tmp_path: Path, steam_play: bool) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    ini_setter = helper.split("pw_specialk_set_ini_value () {", 1)[1].split("\n}\n", 1)[0]
+    copy_file = helper.split("try_copy_file () {", 1)[1].split("\n}\n", 1)[0]
+    marker = '    if [[ -f "$reshade_font" ]] ; then'
+    font_block = marker + helper.split(marker, 1)[1].split("\n    screenshot_path=", 1)[0]
+    source = tmp_path / "host font.ttf"
+    source.write_bytes(b"test font")
+    ini = tmp_path / "ReShade.ini"
+    ini.write_text("[STYLE]\nFont=Z:\\old.ttf\nEditorFont=Z:\\old.ttf\n")
+    wine_prefix = tmp_path / "wine prefix"
+    prefix = tmp_path / "Steam prefix" if steam_play else wine_prefix
+    result = subprocess.run(
+        ["bash", "-ec", "pw_specialk_set_ini_value () {" + ini_setter + "\n}\n"
+         + "try_copy_file () {" + copy_file + "\n}\n"
+         + "stage_font () {\n" + font_block + '\n}\nstage_font "$@"',
+         "bash", *([str(prefix)] if steam_play else [])],
+        env={"PATH": os.defpath, "WINEPREFIX": str(wine_prefix),
+             "reshade_font": str(source), "PATH_TO_GAME": str(tmp_path)},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    font, editor_font = ini.read_text().splitlines()[1:]
+    assert font.startswith("Font=C:/PortProton/reshade-fonts/")
+    assert editor_font == f"Editor{font}"
+    link = prefix / "drive_c" / font.removeprefix("Font=C:/")
+    assert link.is_symlink()
+    assert not link.readlink().is_absolute()
+    assert link.resolve().is_relative_to(prefix)
+    source.unlink()
+    assert link.read_bytes() == b"test font"
