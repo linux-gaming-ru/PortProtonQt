@@ -9,7 +9,7 @@ msgstr ""
 "Project-Id-Version: PortProtonQt 0.1.1\n"
 "Report-Msgid-Bugs-To: support@linux-gaming.ru\n"
 "POT-Creation-Date: 2026-06-04 10:32+0500\n"
-"PO-Revision-Date: 2026-11-01 00:08+0000\n"
+"PO-Revision-Date: 2026-12-02 15:51+0000\n"
 "Last-Translator: rogerio-mattos <rogerio-mattos@noreply.codeberg.org>\n"
 "Language-Team: Portuguese (Brazil) <https://translate.codeberg.org/projects/"
 "portprotonqt/portprotonqt/pt_BR/>\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
-"X-Generator: Weblate 2026.10.1\n"
+"X-Generator: Weblate 2026.11.2\n"
 "Generated-By: Babel 2.18.0\n"
 
 msgid ""
@@ -760,13 +760,13 @@ msgstr ""
 msgid "Run After / Wrapper"
 msgstr "Executar após / Wrapper"
 
-#, fuzzy, python-format
+#, python-format
 msgid ""
 "Path to a second .exe, script, or wrapper command. Use %command% for the "
 "game command"
 msgstr ""
-"Caminho para um segundo arquivo .exe, script ou comando wrapper. Exemplo:"
-" systemd-run --user --scope --slice=app.slice"
+"Caminho para um segundo arquivo .exe, script ou comando wrapper. Use "
+"%command% para inserir o comando do jogo"
 
 msgid "CPU Cores Limit"
 msgstr "Limite de Núcleos da CPU"
@@ -1302,9 +1302,8 @@ msgstr "Configurações globais dos jogos"
 msgid "Exe Settings"
 msgstr "Configurações do Exe"
 
-#, fuzzy
 msgid "Native"
-msgstr "Tardio"
+msgstr "Nativo"
 
 msgid "Edit user.conf"
 msgstr "Editar o arquivo user.conf"
@@ -2170,9 +2169,8 @@ msgstr "Tela Cheia"
 msgid "Mouse Emulation"
 msgstr "Emulação de Mouse"
 
-#, fuzzy
 msgid "System Keyboard"
-msgstr "Capturar o teclado"
+msgstr "Teclado do sistema"
 
 msgid "Connect"
 msgstr "Conectar"
