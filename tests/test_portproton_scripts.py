@@ -505,6 +505,8 @@ print_error () { echo "$@" >&2; }
 pw_run () {
     printf '%s\\n' "$1" "$WINEPREFIX" "${PW_USE_TERMINAL:-0}" "${LAUNCH_PARAMETERS:-}" \\
         "${PW_RUN_AFTER_EXE:-}" "${PW_RUN_GAMESCOPE:-}" "$PW_TMPFS_PATH"
+    stat -c %a "$PW_TMPFS_PATH" || return 3
+    touch "$PW_LOG_FILE" || return 3
     return "$TOOL_EXIT_CODE"
 }
 PW_TERM="test-terminal"
@@ -523,11 +525,55 @@ pw_session_tool "$1"
     assert result.returncode == int(tool_exit_code != 0), result.stderr
     lines = result.stdout.splitlines()
     assert lines[:6] == [tool, str(tmp_path / "prefix with spaces"), "1" if tool == "cmd" else "0", "", "", ""]
-    assert Path(lines[6]).is_dir()
-    assert Path(lines[6]).stat().st_mode & 0o777 == 0o700
+    assert lines[7] == "700"
+    assert not Path(lines[6]).exists()
     session = next((tmp_path / "data/tmp").glob("wine-session-*/session.env"))
     assert session.stat().st_mode & 0o777 == 0o600
     assert 'declare -x PW_TERM="test-terminal"' in session.read_text()
+
+
+@mark.parametrize("ready, exit_code, expected", [(False, 0, 2), (True, 0, 0), (True, 2, 1)])
+def test_wine_session_tool_uses_existing_runtime_container(
+    tmp_path: Path, ready: bool, exit_code: int, expected: int,
+) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    definitions = helper.split("pw_save_session_env () {", 1)[1].split("pw_launch_wrapper () {", 1)[0]
+    runtime = tmp_path / "pressure-vessel/bin"
+    runtime.mkdir(parents=True)
+    launcher = runtime / "steam-runtime-launch-client"
+    launcher.write_text('''#!/bin/bash
+if [[ "$*" == *'/usr/bin/true' ]]; then exit "$NOT_READY"; fi
+printf '%s\\n' "$@" > "$PORT_DATA_PATH/request"
+exit "$TOOL_EXIT_CODE"
+''')
+    launcher.chmod(0o700)
+    (runtime / "steam-runtime-launcher-service").touch(mode=0o700)
+    prefix = tmp_path / "prefix with spaces"
+    (prefix / "drive_c").mkdir(parents=True)
+    script = "pw_save_session_env () {" + definitions + '''
+export PW_START_PID="$$" WINEPREFIX="$PORT_DATA_PATH/prefix with spaces"
+export PW_USE_RUNTIME=1 PW_WINE_USE=TEST_WINE pw_runtime="pressure-vessel-unruntime -- env"
+export WINELOADER=/test/wine
+pw_run () { exit 99; }
+pw_save_session_env || exit 99
+pw_session_tool taskmgr 1
+'''
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False,
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path), "PW_WINELIB": str(tmp_path),
+             "NOT_READY": str(int(not ready)), "TOOL_EXIT_CODE": str(exit_code)},
+    )
+
+    assert result.returncode == expected, result.stderr
+    request = tmp_path / "request"
+    if ready:
+        args = request.read_text().splitlines()
+        assert args[0].startswith("--bus-name=ru.linux_gaming.PortProton.WineSession.p")
+        assert args[1] == f"--directory={prefix / 'drive_c'}"
+        assert args[-2:] == ["/test/wine", "taskmgr"]
+    else:
+        assert not request.exists()
+    assert not list((tmp_path / "data/tmp").glob("wine-session-*/tool.*"))
 
 
 @mark.parametrize("unsafe_directory", [False, True])
