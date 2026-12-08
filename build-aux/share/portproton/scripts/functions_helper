@@ -4273,6 +4273,13 @@ pw_run () {
     then
         unset PORT_SCRIPTS_PATH
         export OLDPWD="$(realpath "$PATH_TO_GAME")"
+        if [[ "$PW_LOG" != 1 && "$PW_USE_TERMINAL" == 1 ]] ; then
+            pw_init_runtime
+        fi
+        local runtime_command="$pw_runtime"
+        if [[ -n "${PW_SESSION_BUS:-}" ]] ; then
+            runtime_command="${pw_runtime/ -- / --launcher -- --bus-name=$PW_SESSION_BUS --exec-fallback -- }"
+        fi
         if [[ "${PW_LOG}" == 1 ]] ; then
             echo "export PW_BASE_PFX=$PW_BASE_PFX" >> "$PW_LOG_FILE"
             echo "WINEDLLOVERRIDES=${WINEDLLOVERRIDES}" >> "${PW_LOG_FILE}"
@@ -4286,7 +4293,7 @@ pw_run () {
             ${PW_RUN_GAMESCOPE} \
             ${PW_INHIBIT_SLR} \
             ${PW_TASKSET_SLR} \
-            ${pw_runtime} \
+            ${runtime_command} \
             env \
             LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}" \
             LD_PRELOAD="${PW_LD_PRELOAD}" \
@@ -4298,16 +4305,13 @@ pw_run () {
             "${WINELOADER}" "$@" ${proxy_launch_parameters} &>>"${PW_LOG_FILE}"
             pw_game_exit_code=$?
         else
-            if [[ "$PW_USE_TERMINAL" == 1 ]] ; then
-                pw_init_runtime
-            fi
             echo ""
             echo "Log WINE:" > "${PW_LOG_FILE}"
             pw_launch_wrapper \
             ${PW_RUN_GAMESCOPE} \
             ${PW_INHIBIT_SLR} \
             ${PW_TASKSET_SLR} \
-            ${pw_runtime} \
+            ${runtime_command} \
             env \
             LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}" \
             LD_PRELOAD="${PW_LD_PRELOAD}" \
@@ -4379,7 +4383,13 @@ export -f pw_run
 
 pw_save_session_env () {
     local session_dir="${PORT_DATA_PATH}/data/tmp/wine-session-$(id -u)"
-    local session_tmp
+    local session_tmp launcher_dir="${PW_WINELIB}/pressure-vessel/bin"
+
+    unset PW_SESSION_BUS
+    if [[ "$PW_USE_RUNTIME" == 1 && "$pw_runtime" == *' -- '* ]] \
+    && [[ -x "$launcher_dir/steam-runtime-launcher-service" && -x "$launcher_dir/steam-runtime-launch-client" ]] ; then
+        export PW_SESSION_BUS="ru.linux_gaming.PortProton.WineSession.p${PW_START_PID}"
+    fi
 
     ( umask 077; mkdir -p "$session_dir" ) || return 1
     [[ ! -L "$session_dir" && -O "$session_dir" ]] || return 1
@@ -4406,7 +4416,7 @@ pw_remove_session_env () {
 }
 
 pw_session_tool () {
-    local tool="$1" session_pid session_env
+    local tool="$1" session_pid session_env session_tool_tmp
     local session_dir="${PORT_DATA_PATH}/data/tmp/wine-session-$(id -u)"
     local session_wait_seconds="${2:-30}" wait_left
     wait_left="$session_wait_seconds"
@@ -4442,13 +4452,41 @@ pw_session_tool () {
     [[ -d "$PATH_TO_GAME" ]] || return 1
 
     unset LAUNCH_PARAMETERS PW_RUN_AFTER_EXE PW_RUN_GAMESCOPE PW_USE_TERMINAL
-    PW_TMPFS_PATH="$(mktemp -d "$session_dir/tool.XXXXXX")" || return 1
-    export PW_TMPFS_PATH
+    session_tool_tmp="$(mktemp -d "$session_dir/tool.XXXXXX")" || return 1
+    export PW_TMPFS_PATH="$session_tool_tmp"
     export PW_LOG_FILE="$PW_TMPFS_PATH/wine.log"
 
     [[ "$tool" == cmd ]] && PW_USE_TERMINAL=1
     [[ "$tool" == winecfg || "$tool" == regedit ]] && export GST_PLUGIN_SYSTEM_PATH_1_0=""
-    pw_run "$tool" || return 1
+    (
+        trap 'rm -rf -- "$session_tool_tmp"' EXIT
+        if [[ -n "${PW_SESSION_BUS:-}" ]] ; then
+            pw_runtime_session_tool "$tool" "$wait_left"
+        else
+            pw_run "$tool" || return 1
+        fi
+    )
+}
+
+pw_runtime_session_tool () {
+    local tool="$1" wait_left="$2" command
+    local client="${PW_WINELIB}/pressure-vessel/bin/steam-runtime-launch-client"
+    while ! "$client" "--bus-name=$PW_SESSION_BUS" -- /usr/bin/true &>/dev/null ; do
+        (( --wait_left > 0 )) || return 2
+        sleep 1
+    done
+
+    local -a request=("$client" "--bus-name=$PW_SESSION_BUS" "--directory=$PATH_TO_GAME"
+        --pass-env=GST_PLUGIN_SYSTEM_PATH_1_0 -- env "PATH=$PW_PATH"
+        "LD_LIBRARY_PATH=${PW_LD_LIBRARY_PATH}:${WINE_LIBRARY_PATH}" "LD_PRELOAD=$PW_LD_PRELOAD"
+        "VK_ADD_IMPLICIT_LAYER_PATH=$PW_VK_LAYER_PATH" "VK_ADD_LAYER_PATH=$PW_VK_LAYER_PATH"
+        "VK_INSTANCE_LAYERS=$PW_VK_INSTANCE_LAYERS" "$WINELOADER" "$tool")
+    if [[ "$tool" == cmd ]] ; then
+        printf -v command '%q ' "${request[@]}"
+        $PW_TERM "$command" || return 1
+        return 0
+    fi
+    "${request[@]}" &> "$PW_LOG_FILE" || return 1
 }
 
 pw_launch_wrapper () {
