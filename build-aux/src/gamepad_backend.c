@@ -202,7 +202,11 @@ const char *portproton_gamepad_get_name(const PortProtonGamepad *gamepad)
     if (gamepad == NULL || gamepad->count == 0) {
         return "";
     }
-    const char *name = SDL_GetGamepadName(gamepad->entries[0].gamepad);
+    const GamepadEntry *entry = get_active_gamepad(gamepad);
+    if (entry == NULL) {
+        entry = &gamepad->entries[0];
+    }
+    const char *name = SDL_GetGamepadName(entry->gamepad);
     return name != NULL ? name : "";
 }
 

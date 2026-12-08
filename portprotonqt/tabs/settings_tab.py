@@ -303,8 +303,8 @@ class MainWindowSettingsTabMixin(_MainWindowTypingBase):
         self.setTabOrder(self.gogLoginButton, self.egsLoginButton)
         self.setTabOrder(self.egsLoginButton, self.trayMenuModeCombo)
 
-        self.gamepad_type_keys = ["auto", "xbox", "playstation"]
-        self.gamepad_type_labels = [_("Auto"), "Xbox", "PlayStation"]
+        self.gamepad_type_keys = ["auto", "xbox", "playstation", "steam"]
+        self.gamepad_type_labels = [_("Auto"), "Xbox", "PlayStation", "Steam"]
         self.gamepadTypeCombo = CustomComboBox(theme=self.theme)
         self.gamepadTypeCombo.view().window().setWindowFlags(
             Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint

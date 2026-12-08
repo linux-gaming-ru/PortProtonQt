@@ -79,6 +79,7 @@ class SDLGamepad:
         if active_instance_id == self.active_instance_id:
             return False
         self.active_instance_id = active_instance_id
+        self.name = _library.portproton_gamepad_get_name(self.controller).decode(errors="replace")
         return True
 
     def get_button(self, button: int) -> int:

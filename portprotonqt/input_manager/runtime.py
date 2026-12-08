@@ -23,6 +23,7 @@ from portprotonqt.input_manager.constants import (
     SDL_GAMEPAD_BUTTON_DPAD_LEFT,
     SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
     SDL_GAMEPAD_BUTTON_DPAD_UP,
+    SDL_GAMEPAD_TYPE_STEAM,
     SDL_CONTROLLER_AXIS_TO_PAD,
     SDL_CONTROLLER_BUTTON_TO_PAD,
 )
@@ -137,6 +138,8 @@ class GamepadRuntimeMixin(InputMixin):
         value = gamepad_config.get_gamepad_type()
         if value == "playstation":
             return GamepadType.PLAYSTATION
+        if value == "steam":
+            return GamepadType.STEAM
         if value == "xbox":
             return GamepadType.XBOX
         return GamepadType.UNKNOWN
@@ -156,7 +159,9 @@ class GamepadRuntimeMixin(InputMixin):
         self.gamepad_type = self._get_effective_gamepad_type(self.gamepad)
 
     def _detect_gamepad_type(self, gamepad: SDLGamepad) -> GamepadType:
-        """Read gamepad type from SDL or fall back to Xbox."""
+        """Detect the gamepad type from SDL, with a name fallback for Steam."""
+        if gamepad.sdl_type == SDL_GAMEPAD_TYPE_STEAM or "steam" in gamepad.name.casefold():
+            return GamepadType.STEAM
         if gamepad.sdl_type in SDL3_PLAYSTATION_TYPES:
             return GamepadType.PLAYSTATION
         if gamepad.sdl_type in SDL3_XBOX_LIKE_TYPES:
