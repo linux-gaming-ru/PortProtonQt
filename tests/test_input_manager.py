@@ -24,6 +24,8 @@ from portprotonqt.input_manager.constants import (
     PAD_BUTTON_GUIDE,
     PAD_BUTTON_START,
     SDL_GAMEPAD_TYPE_PS5,
+    SDL_GAMEPAD_TYPE_STANDARD,
+    SDL_GAMEPAD_TYPE_STEAM,
     SDL_GAMEPAD_BUTTON_DPAD_DOWN,
     SDL_GAMEPAD_BUTTON_DPAD_UP,
 )
@@ -181,11 +183,16 @@ def test_native_gamepad_update_passes_collection_handle(monkeypatch: MonkeyPatch
         lambda _handle: SDL_GAMEPAD_TYPE_PS5,
     )
 
+    monkeypatch.setattr(
+        native_gamepad._library, "portproton_gamepad_get_name", lambda _handle: b"DualSense",
+    )
+
     changed = gamepad.update()
 
     assert updated_handles == [42]
     assert changed is True
     assert gamepad.active_instance_id == 9
+    assert gamepad.name == "DualSense"
     assert gamepad.sdl_type == SDL_GAMEPAD_TYPE_PS5
     assert gamepad.update() is False
     gamepad.close()
@@ -1207,8 +1214,15 @@ def test_gamepad_poll_reports_disconnected_device() -> None:
     assert actions == ["remove"]
 
 
+@mark.parametrize(("name", "sdl_type", "expected"), [
+    ("DualSense", SDL_GAMEPAD_TYPE_PS5, GamepadType.PLAYSTATION),
+    ("Gamepad", SDL_GAMEPAD_TYPE_STEAM, GamepadType.STEAM),
+    ("Steam Deck Controller", SDL_GAMEPAD_TYPE_STANDARD, GamepadType.STEAM),
+    ("Valve STEAM Controller", SDL_GAMEPAD_TYPE_STANDARD, GamepadType.STEAM),
+    ("Gamepad", SDL_GAMEPAD_TYPE_STANDARD, GamepadType.XBOX),
+])
 def test_gamepad_poll_refreshes_type_when_active_device_changes(
-    monkeypatch: MonkeyPatch,
+    monkeypatch: MonkeyPatch, name: str, sdl_type: int, expected: GamepadType,
 ) -> None:
     refreshed: list[bool] = []
     manager: Any = InputManager.__new__(InputManager)
@@ -1218,7 +1232,8 @@ def test_gamepad_poll_refreshes_type_when_active_device_changes(
         update=lambda: True,
         connected=lambda: True,
         active_instance_id=7,
-        sdl_type=SDL_GAMEPAD_TYPE_PS5,
+        name=name,
+        sdl_type=sdl_type,
     )
     manager._reset_input_state = lambda: setattr(
         manager, "gamepad_type", GamepadType.UNKNOWN,
@@ -1234,7 +1249,7 @@ def test_gamepad_poll_refreshes_type_when_active_device_changes(
 
     manager._poll_gamepad()
 
-    assert manager.gamepad_type == GamepadType.PLAYSTATION
+    assert manager.gamepad_type == expected
     assert refreshed == [True]
 
 

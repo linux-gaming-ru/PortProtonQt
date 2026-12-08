@@ -138,50 +138,62 @@ class MainWindowControlHintsMixin:
             'confirm': {
                 GamepadType.XBOX: "xbox_a",
                 GamepadType.PLAYSTATION: "ps_cross",
+                GamepadType.STEAM: "sc1_button_a",
             },
             'back': {
                 GamepadType.XBOX: "xbox_b",
                 GamepadType.PLAYSTATION: "ps_circle",
+                GamepadType.STEAM: "sc1_button_b",
             },
             'add_game': {
                 GamepadType.XBOX: "xbox_x",
                 GamepadType.PLAYSTATION: "ps_square",
+                GamepadType.STEAM: "sc1_button_x",
             },
             'context_menu': {
                 GamepadType.XBOX: "xbox_start",
                 GamepadType.PLAYSTATION: "ps_options",
+                GamepadType.STEAM: "sc1_ut_right",
             },
             'menu': {
                 GamepadType.XBOX: "xbox_view",
                 GamepadType.PLAYSTATION: "ps_share",
+                GamepadType.STEAM: "sc1_ut_left",
             },
             'search': {
                 GamepadType.XBOX: "xbox_y",
                 GamepadType.PLAYSTATION: "ps_triangle",
+                GamepadType.STEAM: "sc1_button_y",
             },
             'decrease_size': {
                 GamepadType.XBOX: "xbox_lt",
                 GamepadType.PLAYSTATION: "ps_l2",
+                GamepadType.STEAM: "sc1_tr_lt",
             },
             'increase_size': {
                 GamepadType.XBOX: "xbox_rt",
                 GamepadType.PLAYSTATION: "ps_r2",
+                GamepadType.STEAM: "sc1_tr_rt",
             },
             'prev_dir': {
                 GamepadType.XBOX: "xbox_y",
                 GamepadType.PLAYSTATION: "ps_triangle",
+                GamepadType.STEAM: "sc1_button_y",
             },
             'guide_select': {
                 GamepadType.XBOX: "xbox_xbox",
                 GamepadType.PLAYSTATION: "ps_ps",
+                GamepadType.STEAM: "sc1_ut_steam",
             },
             'prev_section': {
                 GamepadType.XBOX: "dpad_left",
                 GamepadType.PLAYSTATION: "dpad_left",
+                GamepadType.STEAM: "sc1_dpad_left",
             },
             'next_section': {
                 GamepadType.XBOX: "dpad_right",
                 GamepadType.PLAYSTATION: "dpad_right",
+                GamepadType.STEAM: "sc1_dpad_right",
             },
         }
         return mappings.get(action, {}).get(gtype, "placeholder")
@@ -196,10 +208,12 @@ class MainWindowControlHintsMixin:
             'prev_tab': {
                 GamepadType.XBOX: "xbox_lb",
                 GamepadType.PLAYSTATION: "ps_l1",
+                GamepadType.STEAM: "sc1_tr_lb",
             },
             'next_tab': {
                 GamepadType.XBOX: "xbox_rb",
                 GamepadType.PLAYSTATION: "ps_r1",
+                GamepadType.STEAM: "sc1_tr_rb",
             },
         }
         return mappings.get(action, {}).get(gtype, "placeholder")
@@ -534,19 +548,14 @@ class MainWindowControlHintsMixin:
                     ):
                         guide_icon, plus_icon, select_icon = icon_element
 
-                        if action == "system_keyboard":
-                            guide_icon_name = "ps_options" if gtype == GamepadType.PLAYSTATION else "xbox_start"
-                        elif action == "mouse_emulation":
-                            if gtype == GamepadType.PLAYSTATION:
-                                guide_icon_name = "ps_share"
-                            else:
-                                guide_icon_name = "xbox_view"
-                        elif gtype == GamepadType.XBOX:
-                            guide_icon_name = "xbox_xbox"
-                        elif gtype == GamepadType.PLAYSTATION:
-                            guide_icon_name = "ps_ps"
-                        else:
-                            guide_icon_name = "xbox_xbox"
+                        first_action, second_action = {
+                            "system_keyboard": ("context_menu", "search"),
+                            "mouse_emulation": ("menu", "context_menu"),
+                            "guide_select": ("guide_select", "menu"),
+                        }[action]
+                        icon_type = GamepadType.XBOX if gtype == GamepadType.UNKNOWN else gtype
+                        guide_icon_name = self.get_button_icon(first_action, icon_type)
+                        select_icon_name = self.get_button_icon(second_action, icon_type)
 
                         _set_control_hint_icon(
                             guide_icon,
@@ -567,22 +576,6 @@ class MainWindowControlHintsMixin:
                             26,
                             26,
                         )
-
-                        select_icon_name = "xbox_view"
-                        if action == "system_keyboard":
-                            select_icon_name = "ps_triangle" if gtype == GamepadType.PLAYSTATION else "xbox_y"
-                        elif action == "guide_select":
-                            if gtype == GamepadType.XBOX:
-                                select_icon_name = "xbox_view"
-                            elif gtype == GamepadType.PLAYSTATION:
-                                select_icon_name = "ps_share"
-                        elif action == "mouse_emulation":
-                            if gtype == GamepadType.XBOX:
-                                select_icon_name = "xbox_start"
-                            elif gtype == GamepadType.PLAYSTATION:
-                                select_icon_name = "ps_options"
-                            else:
-                                select_icon_name = "xbox_start"
 
                         _set_control_hint_icon(
                             select_icon,
