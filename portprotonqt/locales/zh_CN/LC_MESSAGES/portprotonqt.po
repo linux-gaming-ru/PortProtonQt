@@ -425,9 +425,6 @@ msgstr "正在提取"
 msgid "Refresh Grid"
 msgstr "刷新网格"
 
-msgid "Cannot launch game while another game is running"
-msgstr "另一游戏正在运行时无法启动游戏"
-
 #, python-brace-format
 msgid "Failed to launch game: {0}"
 msgstr "启动游戏失败：{0}"
@@ -444,6 +441,16 @@ msgstr "找不到文件：{0}"
 
 msgid "Start"
 msgstr "启动"
+
+msgid "Cannot launch game while another game is running"
+msgstr "另一游戏正在运行时无法启动游戏"
+
+msgid "Stopping the current game may also close other PortProton games."
+msgstr ""
+
+#, fuzzy
+msgid "Stop and Launch"
+msgstr "上次启动"
 
 msgid "Prefix not found"
 msgstr "未找到前缀"

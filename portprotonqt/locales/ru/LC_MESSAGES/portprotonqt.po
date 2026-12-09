@@ -434,9 +434,6 @@ msgstr "Распаковка"
 msgid "Refresh Grid"
 msgstr "Обновить сетку"
 
-msgid "Cannot launch game while another game is running"
-msgstr "Невозможно запустить игру пока запущена другая"
-
 #, python-brace-format
 msgid "Failed to launch game: {0}"
 msgstr "Не удалось запустить игру: {0}"
@@ -453,6 +450,16 @@ msgstr "Файл не найден: {0}"
 
 msgid "Start"
 msgstr "Запустить"
+
+msgid "Cannot launch game while another game is running"
+msgstr "Невозможно запустить игру пока запущена другая"
+
+msgid "Stopping the current game may also close other PortProton games."
+msgstr ""
+
+#, fuzzy
+msgid "Stop and Launch"
+msgstr "Последний запуск"
 
 msgid "Prefix not found"
 msgstr "Префикс не найден"

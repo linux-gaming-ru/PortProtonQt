@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PortProtonQt 0.1.1\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-06 23:59+0500\n"
+"POT-Creation-Date: 2026-12-09 21:19+0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -419,9 +419,6 @@ msgstr ""
 msgid "Refresh Grid"
 msgstr ""
 
-msgid "Cannot launch game while another game is running"
-msgstr ""
-
 #, python-brace-format
 msgid "Failed to launch game: {0}"
 msgstr ""
@@ -437,6 +434,15 @@ msgid "File not found: {0}"
 msgstr ""
 
 msgid "Start"
+msgstr ""
+
+msgid "Cannot launch game while another game is running"
+msgstr ""
+
+msgid "Stopping the current game may also close other PortProton games."
+msgstr ""
+
+msgid "Stop and Launch"
 msgstr ""
 
 msgid "Prefix not found"
