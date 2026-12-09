@@ -442,11 +442,11 @@ def test_tray_exports_complete_menu_before_first_open(monkeypatch: MonkeyPatch) 
     def check_export(menu: QMenu) -> None:
         actions = [action for action in menu.actions() if not action.isSeparator()]
         assert [action.text() for action in actions] == [
-            tray_module._("Pause Game"), tray_module._("Stop Game"), "Wine",
-            tray_module._("No recent games"), tray_module._("Exit"),
+            tray_module._("Pause Game"), tray_module._("Stop Game"),
+            tray_module._("No recent games"), "Wine", tray_module._("Exit"),
         ]
-        assert actions[2].menu() is not None
-        assert not actions[2].isEnabled()
+        assert actions[3].menu() is not None
+        assert not actions[3].isEnabled()
 
     icon.setContextMenu.side_effect = check_export
     manager = TrayManager(window)

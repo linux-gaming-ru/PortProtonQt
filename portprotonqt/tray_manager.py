@@ -132,7 +132,8 @@ class TrayManager:
 
         self.tray_menu.addAction(self.pause_game_action)
         self.tray_menu.addAction(self.stop_game_action)
-        self.tray_menu.addMenu(self.wine_tools_menu)
+        if self.minimal_mode:
+            self.tray_menu.addMenu(self.wine_tools_menu)
         self.update_game_actions()
         system_keyboard = getattr(getattr(self, 'main_window', None), 'system_keyboard', None)
         if system_keyboard is not None:
@@ -146,6 +147,7 @@ class TrayManager:
             self._populate_compact_menu()
         else:
             self._populate_detailed_menu()
+        self.tray_menu.addMenu(self.wine_tools_menu)
         self.tray_menu.addSeparator()
 
         exit_action = QAction(_("Exit"), self.main_window)
