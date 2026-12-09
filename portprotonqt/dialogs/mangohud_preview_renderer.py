@@ -32,7 +32,7 @@ def _function(library: CDLL, name: str, result: Any, *args: Any) -> Any:
     return function
 
 
-def _surface(egl: CDLL, size: int) -> tuple[int, int]:
+def _surface(egl: CDLL, width: int, height: int) -> tuple[int, int]:
     int_ptr = POINTER(c_int)
     display = _function(egl, 'eglGetPlatformDisplay', c_void_p, c_uint, c_void_p, int_ptr)(
         EGL_PLATFORM_SURFACELESS_MESA, None, None,
@@ -46,7 +46,7 @@ def _surface(egl: CDLL, size: int) -> tuple[int, int]:
     choose = _function(egl, 'eglChooseConfig', c_uint, c_void_p, int_ptr, POINTER(c_void_p), c_int, int_ptr)
     if not choose(display, attributes, byref(config), 1, byref(count)) or not count.value:
         raise RuntimeError('No EGL pixel-buffer configuration found')
-    dimensions = (c_int * 5)(EGL_WIDTH, size, EGL_HEIGHT, size, EGL_NONE)
+    dimensions = (c_int * 5)(EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE)
     surface = _function(egl, 'eglCreatePbufferSurface', c_void_p, c_void_p, c_void_p, int_ptr)(
         display, config, dimensions,
     )
@@ -59,16 +59,16 @@ def _surface(egl: CDLL, size: int) -> tuple[int, int]:
     return display, surface
 
 
-def _render(library: str, size: int, output: BinaryIO) -> None:
+def _render(library: str, width: int, height: int, output: BinaryIO) -> None:
     egl, gl, hud = CDLL('libEGL.so.1'), CDLL('libGL.so.1'), CDLL(library)
-    display, surface = _surface(egl, size)
+    display, surface = _surface(egl, width, height)
     swap = _function(hud, 'eglSwapBuffers', c_uint, c_void_p, c_void_p)
     clear_color = _function(gl, 'glClearColor', None, c_float, c_float, c_float, c_float)
     clear = _function(gl, 'glClear', None, c_uint)
     read = _function(gl, 'glReadPixels', None, c_int, c_int, c_int, c_int, c_uint, c_uint, c_void_p)
-    _function(gl, 'glViewport', None, c_int, c_int, c_int, c_int)(0, 0, size, size)
+    _function(gl, 'glViewport', None, c_int, c_int, c_int, c_int)(0, 0, width, height)
     _function(gl, 'glPixelStorei', None, c_uint, c_int)(GL_PACK_ALIGNMENT, 1)
-    frame = (c_ubyte * (size * size * 3))()
+    frame = (c_ubyte * (width * height * 3))()
     clear_color(0, 0, 0, 1)
     interval = 1 / PREVIEW_FPS
     while True:
@@ -76,7 +76,7 @@ def _render(library: str, size: int, output: BinaryIO) -> None:
         clear(GL_COLOR_BUFFER_BIT)
         if not swap(display, surface):
             raise RuntimeError('MangoHud could not present the OpenGL frame')
-        read(0, 0, size, size, GL_RGB, GL_UNSIGNED_BYTE, frame)
+        read(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, frame)
         output.write(frame)
         output.flush()
         time.sleep(max(0, interval - (time.monotonic() - start)))
@@ -88,7 +88,7 @@ def main() -> int:
     try:
         with os.fdopen(os.dup(sys.stdout.fileno()), 'wb') as output:
             os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-            _render(sys.argv[1], int(sys.argv[2]), output)
+            _render(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), output)
     except BrokenPipeError:
         return 0
     except Exception:

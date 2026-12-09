@@ -98,6 +98,7 @@ mangoHudFpsVerticalSpacing = 10
 mangoHudPresetsColumns = 2
 mangoHudPreviewSize = 360
 mangoHudPreviewRenderSize = 540
+mangoHudPreviewRenderWidth = 1920
 mangoHudExtraEditorHeight = 110
 exeSettingsGroupBoxBlockSpacing = 14
 exeSettingsGroupBoxElementVerticalSpacing = 10
