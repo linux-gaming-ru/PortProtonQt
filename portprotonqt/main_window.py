@@ -88,12 +88,14 @@ from PySide6.QtWidgets import (QLineEdit, QMainWindow, QWidget, QVBoxLayout, QLa
                                QMessageBox, QApplication, QPushButton, QCheckBox)
 from PySide6.QtCore import Qt, QEvent, QEventLoop, QUrl, Signal, QTimer, Slot, QProcess, QProcessEnvironment, QThread, QFileSystemWatcher, QObject
 from PySide6.QtGui import QColor, QDesktopServices, QHideEvent, QShowEvent, QGuiApplication
+from shiboken6 import isValid
 from typing import cast
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 STORE_LAUNCH_GRACE_SECONDS = 10
 GAME_PROCESS_CHECK_INTERVAL_MS = 500
+GAME_SWITCH_STOP_TIMEOUT_SECONDS = 10
 STEAM_PROCESS_EXIT_GRACE_SECONDS = 3
 STEAM_STOP_GRACE_SECONDS = 3
 
@@ -1205,7 +1207,7 @@ class MainWindow(
             if getattr(self, "native_game_running", False) and self.game_start_exe == str(target):
                 self.stop_running_game(button)
             else:
-                QMessageBox.warning(self, _("Error"), _("Cannot launch game while another game is running"))
+                self._offer_game_switch(lambda selected: self._launch_native_game(exec_line, selected), button)
             return
         try:
             if not target.is_absolute():
@@ -2273,6 +2275,8 @@ class MainWindow(
 
     def checkTargetExe(self):
         """Update launch state and reset controls after the game exits."""
+        if getattr(self, "_game_switch_timer", None) is not None:
+            return
         dependency_active = self._drain_launch_output_progress()
         child_running = self._has_running_game_process()
 
@@ -2733,8 +2737,90 @@ class MainWindow(
 
         return True
 
+    def _offer_game_switch(
+        self, launch: Callable[[QPushButton | None], None], button: QPushButton | None
+    ) -> None:
+        if getattr(self, "_game_switch_timer", None) is not None:
+            return
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setText(_("Cannot launch game while another game is running"))
+        native = getattr(self, "native_game_running", False)
+        if not native:
+            dialog.setInformativeText(_("Stopping the current game may also close other PortProton games."))
+        switch = dialog.addButton(_("Stop and Launch"), QMessageBox.ButtonRole.AcceptRole)
+        switch.setIcon(self.theme_manager.get_icon("play"))
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        cancel.setText(_("Cancel"))
+        dialog.setDefaultButton(cancel)
+        dialog.exec()
+        if dialog.clickedButton() != switch or getattr(self, "_shutdown_started", False):
+            return
+
+        def launch_selected_game() -> None:
+            launch(button if button is not None and isValid(button) else None)
+
+        if not self.game_processes:
+            launch_selected_game()
+            return
+        start_sh = self.start_sh
+        if not native and not start_sh:
+            QMessageBox.warning(self, _("Error"), _("Failed to stop game"))
+            return
+
+        self.game_stopped_by_user = True
+        self.egs_launch_cancelled = True
+        self._terminate_game_processes()
+        if not native and start_sh:
+            self._game_switch_stop_process = QProcess(self)
+            self._game_switch_stop_process.start(start_sh[0], start_sh[1:] + ["cli", "--stop"])
+        self._game_switch_timer = QTimer(self)
+        deadline = time.monotonic() + GAME_SWITCH_STOP_TIMEOUT_SECONDS
+        self._game_switch_timer.timeout.connect(lambda: self._check_game_switch(launch_selected_game, deadline))
+        self._game_switch_timer.start(GAME_PROCESS_CHECK_INTERVAL_MS)
+
+    def _check_game_switch(self, launch: Callable[[], None], deadline: float) -> None:
+        timer = getattr(self, "_game_switch_timer", None)
+        if timer is None:
+            return
+        process = getattr(self, "_game_switch_stop_process", None)
+        timed_out = time.monotonic() >= deadline
+        if process is not None and process.state() != QProcess.ProcessState.NotRunning:
+            if timed_out:
+                process.kill()
+            return
+        stopped = not timed_out
+        if process is not None:
+            stopped = stopped and (
+                process.error() != QProcess.ProcessError.FailedToStart
+                and process.exitStatus() == QProcess.ExitStatus.NormalExit
+                and process.exitCode() == 0
+            )
+        if stopped and self._has_running_game_process():
+            return
+        if process is not None:
+            process.deleteLater()
+            self._game_switch_stop_process = None
+
+        timer.stop()
+        timer.deleteLater()
+        self._game_switch_timer = None
+        if not stopped:
+            logger.warning("Could not confirm the current game stopped before switching")
+            QMessageBox.warning(self, _("Error"), _("Failed to stop game"))
+            return
+        if self.checkProcessTimer is not None:
+            self.checkProcessTimer.stop()
+            self.checkProcessTimer.deleteLater()
+            self.checkProcessTimer = None
+        self.game_processes = []
+        self.resetPlayButton()
+        launch()
+
     def stop_running_game(self, button=None) -> bool:
         """Stop the current game's owned processes and launcher."""
+        if getattr(self, "_game_switch_timer", None) is not None:
+            return True
         if button is not None:
             self.current_running_button = button
         self.game_stopped_by_user = True
@@ -3280,9 +3366,7 @@ class MainWindow(
             self.stop_running_game(button)
             return
         if self.game_processes:
-            QMessageBox.warning(
-                self, _("Error"), _("Cannot launch game while another game is running")
-            )
+            self._offer_game_switch(lambda selected: self._launch_egs_game(app_id, selected), button)
             return
         if not self._check_alt_i586_dependencies_before_launch():
             self._finish_silent_launch()
@@ -3350,7 +3434,9 @@ class MainWindow(
             self.stop_running_game(button)
             return
         if self.game_processes:
-            QMessageBox.warning(self, _("Error"), _("Cannot launch game while another game is running"))
+            self._offer_game_switch(
+                lambda selected: self._launch_gog_game(app_id, selected, play_sound), button
+            )
             return
         if not self._check_alt_i586_dependencies_before_launch():
             self._finish_silent_launch()
@@ -3401,6 +3487,8 @@ class MainWindow(
             button.setIcon(self.theme_manager.get_icon("stop", as_path=True))
 
     def toggleGame(self, exec_line, button=None, game_name=None):
+        if getattr(self, "_game_switch_timer", None) is not None:
+            return
         if exec_line.startswith(NATIVE_URI_PREFIX):
             self._launch_native_game(exec_line, button)
             return
@@ -3454,7 +3542,9 @@ class MainWindow(
 
         current_exe = os.path.basename(file_to_check)
         if self.game_processes and self.target_exe is not None and self.target_exe != current_exe:
-            QMessageBox.warning(self, _("Error"), _("Cannot launch game while another game is running"))
+            self._offer_game_switch(
+                lambda selected: self.toggleGame(exec_line, selected, game_name), button
+            )
             return
 
         # Update button
@@ -3578,6 +3668,15 @@ class MainWindow(
         if not display_config.get_fullscreen():
             logger.debug(f"Saving window geometry: {self.width()}x{self.height()}")
             window_config.set_geometry(self.width(), self.height())
+
+        switch_timer = getattr(self, "_game_switch_timer", None)
+        if switch_timer is not None:
+            switch_timer.stop()
+            self._game_switch_timer = None
+        switch_process = getattr(self, "_game_switch_stop_process", None)
+        if switch_process is not None and switch_process.state() != QProcess.ProcessState.NotRunning:
+            switch_process.kill()
+            switch_process.waitForFinished()
 
         if self.game_processes:
             if not self.stop_running_game():

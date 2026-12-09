@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import psutil
 from pytest import MonkeyPatch, fixture, mark, raises
 from PySide6.QtCore import QEvent, QEventLoop, QObject, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QMouseEvent, QPixmap, QWheelEvent
+from PySide6.QtGui import QAction, QCloseEvent, QIcon, QMouseEvent, QPixmap, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QStyle,
     QStyleOptionComboBox,
     QTableWidget,
@@ -406,7 +407,15 @@ def test_tray_exit_shuts_down_after_minimizing(monkeypatch: MonkeyPatch) -> None
     assert not close()
     window.hide.assert_called_once_with()
     watcher.wait.assert_not_called()
+    switch_timer = MagicMock()
+    switch_process = MagicMock()
+    switch_process.state.return_value = window_module.QProcess.ProcessState.Running
+    window._game_switch_timer = switch_timer
+    window._game_switch_stop_process = switch_process
     manager.force_exit()
+    switch_timer.stop.assert_called_once_with()
+    switch_process.kill.assert_called_once_with()
+    switch_process.waitForFinished.assert_called_once_with()
     watcher.requestInterruption.assert_called_once_with()
     watcher.wait.assert_called_once_with()
     window._stopBackgroundWorkers.assert_called_once_with()
@@ -1997,6 +2006,60 @@ def test_stop_running_game_analyzes_before_stop_command_failure(
     assert window.stop_running_game() is False
     assert events == ["analyze", "terminate", "portproton-stop", "reset"]
     assert window.game_processes == []
+
+@mark.parametrize("confirm, exit_code", [(False, 0), (True, 0), (True, 1)])
+def test_switch_game_from_exe_dialog(
+    monkeypatch: MonkeyPatch, tmp_path: Path, confirm: bool, exit_code: int,
+) -> None:
+    window: Any = MainWindow.__new__(MainWindow)
+    window.start_sh = ["portproton"]
+    window.game_processes = [MagicMock()]
+    window.target_exe = "previous.exe"
+    window.checkProcessTimer = None
+    _application = QApplication.instance() or QApplication([])
+    icon = QIcon(QPixmap(16, 16))
+    window.theme_manager = MagicMock()
+    window.theme_manager.get_icon.side_effect = lambda _name, as_path=False: str(tmp_path / "play.svg") if as_path else icon
+    executable = tmp_path / "next.exe"
+    executable.touch()
+
+    message_box = MagicMock(spec=QMessageBox)
+    switch, cancel = QPushButton(), MagicMock()
+    message_box.return_value.addButton.side_effect = [switch, cancel]
+    message_box.return_value.clickedButton.return_value = switch if confirm else cancel
+    monkeypatch.setattr(main_window_module, "QMessageBox", message_box)
+    process = MagicMock(spec=main_window_module.QProcess)
+    process_type = MagicMock(spec=main_window_module.QProcess, return_value=process)
+    monkeypatch.setattr(main_window_module, "QProcess", process_type)
+    timer = MagicMock()
+    monkeypatch.setattr(main_window_module, "QTimer", lambda _: timer)
+    terminate = MagicMock()
+    monkeypatch.setattr(window, "_terminate_game_processes", terminate)
+    monkeypatch.setattr(window, "_has_running_game_process", lambda: False)
+    monkeypatch.setattr(window, "resetPlayButton", MagicMock())
+
+    window.toggleGame(str(executable))
+    assert switch.icon().cacheKey() == icon.cacheKey()
+    message_box.return_value.setDefaultButton.assert_called_once_with(cancel)
+    launch = MagicMock()
+    monkeypatch.setattr(window, "toggleGame", launch)
+    assert terminate.call_count == int(confirm)
+    if confirm:
+        process.start.assert_called_once_with("portproton", ["cli", "--stop"])
+        check = timer.timeout.connect.call_args.args[0]
+        process.state.return_value = process_type.ProcessState.Running
+        check()
+        launch.assert_not_called()
+        process.state.return_value = process_type.ProcessState.NotRunning
+        process.exitStatus.return_value = process_type.ExitStatus.NormalExit
+        process.exitCode.return_value = exit_code
+        check()
+    assert message_box.warning.call_count == int(exit_code != 0)
+    if confirm and not exit_code:
+        launch.assert_called_once_with(str(executable), None, None)
+    else:
+        launch.assert_not_called()
+
 
 def test_terminate_game_processes_kills_launcher(monkeypatch: MonkeyPatch) -> None:
     process = MagicMock(pid=1234)
