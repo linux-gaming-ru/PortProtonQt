@@ -1,10 +1,9 @@
 """Sound manager for UI feedback sounds, integrated with the theme system."""
 import os
 import socket
-import sys
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QUrl, qInstallMessageHandler
+from PySide6.QtCore import QCoreApplication, QUrl
 from PySide6.QtWidgets import QApplication
 
 from portprotonqt.config import ui_config
@@ -16,7 +15,6 @@ SOUND_EVENTS = frozenset({
     "navigate", "click", "back", "toggle", "open", "tab_switch",
     "game_launch", "gamepad_connect", "gamepad_off",
 })
-MISSING_MEDIA_BACKEND_WARNING = "No QtMultimedia backends found."
 
 # Force Qt Multimedia FFmpeg backend to use PulseAudio instead of PipeWire.
 # PipeWire thread-loop initialisation deadlocks with the Python GIL:
@@ -44,22 +42,14 @@ def _audio_service_available() -> bool:
     return False
 
 
-def _multimedia_message_handler(message_type: object, context: object, message: str) -> None:
-    if message.startswith(MISSING_MEDIA_BACKEND_WARNING):
-        return
-    print(message, file=sys.stderr)
-
-
 class _SoundSlot:
     """A single player slot that pre-loads a sound file."""
 
     def __init__(self) -> None:
-        previous_handler = qInstallMessageHandler(_multimedia_message_handler)
-        try:
-            from PySide6.QtMultimedia import QSoundEffect
-            self._effect = QSoundEffect()
-        finally:
-            qInstallMessageHandler(previous_handler)
+        from PySide6.QtMultimedia import QSoundEffect
+
+        # Audio startup can wait for a native thread that emits Qt messages.
+        self._effect = QSoundEffect()
         self._effect.setLoopCount(1)
         self._loaded_event: str | None = None
 

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, qInstallMessageHandler, qWarning
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QComboBox, QListView, QMenu, QPushButton, QTabBar, QWidget
 from pytest import MonkeyPatch
@@ -29,12 +29,23 @@ from portprotonqt.tabs.system_tab import MainWindowSystemTabMixin
 
 def test_sound_slot_initializes_multimedia(monkeypatch: MonkeyPatch) -> None:
     effect = Mock()
-    multimedia = SimpleNamespace(QSoundEffect=Mock(return_value=effect))
-    monkeypatch.setitem(sys.modules, "PySide6.QtMultimedia", multimedia)
+    message = "Audio backend initialization"
 
-    slot = _SoundSlot()
+    def create_effect() -> Mock:
+        qWarning(message)
+        return effect
+
+    multimedia = SimpleNamespace(QSoundEffect=create_effect)
+    monkeypatch.setitem(sys.modules, "PySide6.QtMultimedia", multimedia)
+    handler = Mock()
+    previous_handler = qInstallMessageHandler(handler)
+    try:
+        slot = _SoundSlot()
+    finally:
+        qInstallMessageHandler(previous_handler)
 
     assert slot._effect is effect
+    assert handler.call_args.args[-1] == message
 
 
 def test_sound_manager_survives_multimedia_initialization_failure(
