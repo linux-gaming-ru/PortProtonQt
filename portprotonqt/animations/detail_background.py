@@ -1,6 +1,7 @@
 """Procedural detail page backgrounds adapted from omikuji."""
 
 import math
+from random import Random
 from weakref import WeakKeyDictionary
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import QWidget
 class DetailBackgroundAnimations:
     """Manage animated and static omikuji detail backgrounds."""
 
-    effects = frozenset({"aurora", "diagnostics", "leaf", "metaballs", "veins"})
+    effects = frozenset({"aurora", "diagnostics", "leaf", "metaballs", "snow", "veins"})
 
     def __init__(self) -> None:
         self._states: WeakKeyDictionary[QWidget, dict] = WeakKeyDictionary()
@@ -49,6 +50,12 @@ class DetailBackgroundAnimations:
             "original_paint": page.paintEvent,
             "timer": None,
         }
+        if effect == "snow":
+            random = Random(0)
+            state["flakes"] = [
+                (random.random(), random.random(), random.random())
+                for _ in range(config[effect].get("count", 0))
+            ]
         self._states[page] = state
 
         def paint_event(event) -> None:
@@ -98,10 +105,28 @@ class DetailBackgroundAnimations:
             "diagnostics": self._paint_diagnostics,
             "metaballs": self._paint_metaballs,
             "leaf": self._paint_leaf,
+            "snow": self._paint_snow,
             "veins": self._paint_veins,
         }
         painters[state["effect"]](painter, rect, state)
         painter.end()
+
+    def _paint_snow(self, painter: QPainter, rect: QRectF, state: dict) -> None:
+        config = state["config"]["snow"]
+        color = QColor(config["color"])
+        painter.setPen(Qt.PenStyle.NoPen)
+        phase = state["phase"]
+        for x, y, depth in state["flakes"]:
+            radius = config["radius_min"] + depth * config["radius_range"]
+            drift = config["drift"] * math.sin(math.tau * (y + phase))
+            fall = phase * (1 + depth) * config["fall_speed"]
+            position = QPointF(
+                ((x + drift) % 1.0) * rect.width(),
+                ((y + fall) % 1.0) * (rect.height() + 2 * radius) - radius,
+            )
+            color.setAlphaF(config["opacity"] * (1 + depth) / 2)
+            painter.setBrush(color)
+            painter.drawEllipse(position, radius, radius)
 
     def _paint_diagnostics(
         self, painter: QPainter, rect: QRectF, state: dict,
