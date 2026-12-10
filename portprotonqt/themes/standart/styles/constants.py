@@ -97,6 +97,7 @@ mangoHudFpsColumns = 4
 mangoHudFpsVerticalSpacing = 10
 mangoHudPresetsColumns = 2
 mangoHudPreviewSize = 360
+mangoHudPreviewHorizontalHeight = 120
 mangoHudPreviewRenderSize = 540
 mangoHudPreviewRenderWidth = 1920
 mangoHudExtraEditorHeight = 110

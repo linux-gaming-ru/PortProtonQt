@@ -362,22 +362,43 @@ def test_mangohud_preview_updates_private_config_and_stops_on_hide(
     monkeypatch.setattr(module, 'QTemporaryFile', lambda parent: QTemporaryFile(str(tmp_path / 'preview.XXXXXX'), parent))
     monkeypatch.setattr(module.MangoHudPreview, '_find_library', staticmethod(lambda _system: '/mock/libMangoHud.so'))
     parent = QWidget()
-    parent.show()
+    parent.resize(300, 200)
     preview = module.MangoHudPreview(parent, 100, QSize(320, 160))
+    settings = MangoHudSettingsMixin()
+    settings.theme = SimpleNamespace(
+        mangoHudPreviewSize=100, mangoHudPreviewHorizontalHeight=60, mangoHudPreviewRenderWidth=320,
+    )
+    settings.mangohud_preview = preview
+    layout = settings.mangohud_tab_layout = QVBoxLayout(parent)
+    button = QPushButton(parent)
+    layout.addWidget(preview, alignment=Qt.AlignmentFlag.AlignTop)
+    layout.addWidget(button, 1)
+    preview.config_changed.connect(settings._layout_mangohud_preview)
     process = preview._renderer
     start = Mock()
     kill = Mock()
     monkeypatch.setattr(process, 'start', start)
     monkeypatch.setattr(process, 'kill', kill)
 
+    parent.show()
     preview.start('fps_only\nposition=bottom-right\n', False)
     env = process.processEnvironment()
     config = Path(env.value('MANGOHUD_CONFIGFILE'))
     assert config.read_text() == 'fps_only\nposition=bottom-right\n'
     assert not env.contains('MANGOHUD_CONFIG')
     assert module.os.environ['MANGOHUD_CONFIGFILE'] == '/game/MangoHud.conf'
-    preview.update_config('fps_only\n')
-    assert config.read_text() == 'fps_only\n'
+    layout.activate()
+    assert preview.x() > button.geometry().right()
+    assert parent.rect().contains(preview.geometry())
+    preview.update_config('fps_only\nhorizontal\n')
+    assert config.read_text() == 'fps_only\nhorizontal\n'
+    layout.activate()
+    assert preview.y() < button.y()
+    assert preview.height() == 60
+    preview.update_config('fps_only\nhorizontal=0\n')
+    layout.activate()
+    assert preview.x() > button.geometry().right()
+    assert parent.rect().contains(preview.geometry())
     start.assert_called_once_with(module.sys.executable, [
         '-m', 'portprotonqt.dialogs.mangohud_preview_renderer', '/mock/libMangoHud.so',
         '320', '160',
@@ -410,8 +431,10 @@ def test_mangohud_preview_fits_visible_hud_instead_of_full_frame(
     frame = row * hud_size.height() + black * (320 * (160 - hud_size.height()))
     monkeypatch.setattr(preview._renderer, 'readAllStandardOutput', lambda: QByteArray(frame))
 
+    viewport_size = preview.size()
     preview._read_frames()
 
+    assert preview.size() == viewport_size
     image = preview.pixmap().toImage()
     assert image.size() == expected
     assert image.pixelColor(image.width() - 1, image.height() // 2).red() == 255
