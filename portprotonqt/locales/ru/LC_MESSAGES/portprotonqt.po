@@ -9,7 +9,7 @@ msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: support@linux-gaming.ru\n"
 "POT-Creation-Date: 2026-03-22 13:50+0500\n"
-"PO-Revision-Date: 2026-11-22 12:27+0000\n"
+"PO-Revision-Date: 2026-12-10 18:14+0000\n"
 "Last-Translator: Boria138 <boria138@noreply.codeberg.org>\n"
 "Language-Team: Russian <https://translate.codeberg.org/projects/portprotonqt/"
 "portprotonqt/ru/>\n"
@@ -19,7 +19,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;\n"
-"X-Generator: Weblate 2026.10.1\n"
+"X-Generator: Weblate 2026.11.2\n"
 "Generated-By: Babel 2.18.0\n"
 
 msgid ""
@@ -455,11 +455,10 @@ msgid "Cannot launch game while another game is running"
 msgstr "Невозможно запустить игру пока запущена другая"
 
 msgid "Stopping the current game may also close other PortProton games."
-msgstr ""
+msgstr "Остановка текущей игры может также привести к закрытию других игр."
 
-#, fuzzy
 msgid "Stop and Launch"
-msgstr "Последний запуск"
+msgstr "Остановить и запустить"
 
 msgid "Prefix not found"
 msgstr "Префикс не найден"
@@ -559,7 +558,7 @@ msgid "Enable OptiScaler (replacement upscaler / frame generator)"
 msgstr "Включить OptiScaler (замена апскейлера / генератора кадров)"
 
 msgid "Enable ReShade post-processing"
-msgstr ""
+msgstr "Включить постобработку ReShade"
 
 msgid "Enable Lossless Scaling frame generation (experimental)"
 msgstr "Включить генерацию кадров Lossless Scaling + lsfg-vk (экспериментально)"
@@ -866,9 +865,8 @@ msgstr "сек."
 msgid "File Explorer"
 msgstr "Проводник"
 
-#, fuzzy
 msgid "Task Manager"
-msgstr "Менеджер префиксов"
+msgstr "Диспетчер задач"
 
 msgid "Wine Configuration"
 msgstr "Конфигурация Wine"
@@ -1669,17 +1667,14 @@ msgstr "Размер шрифта"
 msgid "Font"
 msgstr "Шрифт"
 
-#, fuzzy
 msgid "Toggle overlay"
-msgstr "Наложение"
+msgstr "Переключить оверлей"
 
-#, fuzzy
 msgid "Cycle overlay position"
-msgstr "Положение MangoHud"
+msgstr "Цикличное положение оверлея"
 
-#, fuzzy
 msgid "Cycle FPS limit"
-msgstr "Ограничение FPS"
+msgstr "Цикличное ограничение FPS"
 
 msgid "Top-left"
 msgstr "Слева сверху"
@@ -2034,7 +2029,7 @@ msgstr ""
 "сохранены в FPS_LIMIT, а также MangoHud отобразит активное ограничение FPS."
 
 msgid "Hotkeys"
-msgstr ""
+msgstr "Горячии клавиши"
 
 msgid "Additional comma-separated MangoHud options not covered by the GUI."
 msgstr "Дополнительные параметры MangoHud (через запятую), отсутствующие в GUI."
@@ -2058,22 +2053,19 @@ msgid "Failed to write system MangoHud config."
 msgstr "Ошибка при записи конфигурации MangoHud."
 
 msgid "Screenshots"
-msgstr ""
+msgstr "Скриншоты"
 
 msgid "Screenshot key"
-msgstr ""
+msgstr "Кнопка скриншота"
 
-#, fuzzy
 msgid "Overlay key"
-msgstr "Наложение"
+msgstr "Кнопка оверлея"
 
-#, fuzzy
 msgid "None"
-msgstr "отсутствует"
+msgstr "Отсутствует"
 
-#, fuzzy
 msgid "RenoDX catalog unavailable"
-msgstr "Доступно обновление"
+msgstr "Каталог RenoDX недоступен"
 
 #, python-brace-format
 msgid "Toggle key: {0}"
@@ -2116,7 +2108,6 @@ msgstr "Запуск"
 msgid "Saved"
 msgstr "Сохранено"
 
-#, fuzzy
 msgid "Save"
 msgstr "Сохранено"
 
