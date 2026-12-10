@@ -82,36 +82,6 @@ jobs:
           name: PortProtonQt-AppImage
           path: build-aux/AppImage/dist/*.AppImage*
 
-  build-appimage-aarch64:
-    name: Build AppImage (AArch64)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: https://git.linux-gaming.ru/actions/checkout@v4
-
-      - name: Prepare emulated build
-        env:
-          BUILD_REF: ${{ github.ref_name }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          : > .appimage-build-args
-          if [ "$RUN_MODE" = hotfix ]; then
-            printf '%s\n' --branch "$BUILD_REF" > .appimage-build-args
-          elif [ "$EVENT_NAME" = push ]; then
-            printf '%s\n' --tag "$BUILD_REF" > .appimage-build-args
-          fi
-          ln -s build-aux/AppImage/get-dependencies.sh get-dependencies.sh
-          ln -s build-aux/AppImage/portprotonqt-appimage.sh make-appimage.sh
-
-      - uses: https://git.linux-gaming.ru/actions/anylinux-setup-action/emulated@f5b60254d641dcb369ced55a0cd2761e29ec732f # v7
-        with:
-          platform: linux/arm64
-
-      - name: Upload AppImage
-        uses: https://git.linux-gaming.ru/actions/gitea-upload-artifact@v4
-        with:
-          name: PortProtonQt-AppImage-aarch64
-          path: build-aux/AppImage/dist/*-aarch64.AppImage*
-
   build-arch:
     name: Build Arch Package
     runs-on: ubuntu-22.04
@@ -283,7 +253,7 @@ jobs:
 
   release:
     name: Create and Publish Release
-    needs: [build-appimage, build-appimage-aarch64]
+    needs: [build-appimage]
     if: github.event_name != 'workflow_dispatch' || inputs.mode == 'release'
     runs-on: ubuntu-latest
     steps:
