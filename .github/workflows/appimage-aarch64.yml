@@ -1,0 +1,32 @@
+name: Build AArch64 AppImage
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-appimage-aarch64:
+    runs-on: ubuntu-24.04-arm
+    container: ghcr.io/pkgforge-dev/archlinux:latest
+    steps:
+      - uses: pkgforge-dev/anylinux-setup-action@f5b60254d641dcb369ced55a0cd2761e29ec732f
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          path: PortProtonQt
+          persist-credentials: false
+
+      - name: Build AppImage from the checked-out commit
+        working-directory: PortProtonQt/build-aux/AppImage
+        run: |
+          sh ./get-dependencies.sh --local "--$GITHUB_REF_TYPE" "$GITHUB_REF_NAME" --repo "file://$GITHUB_WORKSPACE/PortProtonQt"
+          sh ./portprotonqt-appimage.sh
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: PortProtonQt-AppImage-aarch64
+          path: PortProtonQt/build-aux/AppImage/dist/*-aarch64.AppImage*
+          if-no-files-found: error

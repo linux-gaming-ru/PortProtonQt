@@ -138,42 +138,6 @@ jobs:
           name: PortProtonQt-AppImage
           path: build-aux/AppImage/dist/*.AppImage*
 
-  build-appimage-aarch64:
-    name: Build AppImage (AArch64)
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.appimage == 'true' || github.event_name == 'workflow_dispatch'
-    steps:
-      - uses: https://git.linux-gaming.ru/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: github.event_name == 'pull_request'
-
-      - uses: https://git.linux-gaming.ru/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          ref: ${{ env.BUILD_BRANCH }}
-
-      - name: Prepare emulated build
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" = pull_request ]; then
-            printf '%s\n' --local --branch "$PR_BRANCH" --repo "$PR_REPO_URL" > .appimage-build-args
-          else
-            printf '%s\n' --local --branch "$BUILD_BRANCH" > .appimage-build-args
-          fi
-          ln -s build-aux/AppImage/get-dependencies.sh get-dependencies.sh
-          ln -s build-aux/AppImage/portprotonqt-appimage.sh make-appimage.sh
-
-      - uses: https://git.linux-gaming.ru/actions/anylinux-setup-action/emulated@f5b60254d641dcb369ced55a0cd2761e29ec732f # v7
-        with:
-          platform: linux/arm64
-
-      - name: Upload AppImage
-        uses: https://git.linux-gaming.ru/actions/gitea-upload-artifact@v4
-        with:
-          name: PortProtonQt-AppImage-aarch64
-          path: build-aux/AppImage/dist/*-aarch64.AppImage*
-
   build-fedora:
     name: Build Fedora RPM
     runs-on: ubuntu-latest
