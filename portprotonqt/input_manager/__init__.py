@@ -408,6 +408,8 @@ class InputManager(
 
     def handle_navigation_repeat(self):
         """Smooth movement repeat with variable speed for FileExplorer"""
+        if getattr(self._parent, "boot_animation", None) is not None:
+            return
         try:
             if not self.file_explorer or not hasattr(self.file_explorer, 'file_list') or not self.file_explorer.file_list:
                 return
@@ -600,6 +602,9 @@ class InputManager(
         self.check_gamepad()
 
     def _handle_guide_timeout(self) -> None:
+        if getattr(self._parent, "boot_animation", None) is not None:
+            self._reset_guide_combination()
+            return
         if self.guide_held:
             time_since_guide = time.time() - self.guide_pressed_time
             time_since_select = time.time() - self.select_pressed_time

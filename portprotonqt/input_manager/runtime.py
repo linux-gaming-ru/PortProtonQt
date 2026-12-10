@@ -434,6 +434,9 @@ class GamepadRuntimeMixin(InputMixin):
                     active_gamepad.active_instance_id,
                 )
             self._poll_button_events(active_gamepad, current_time)
+            if getattr(self._parent, "boot_animation", None) is not None:
+                self.pending_menu_fullscreen_time = 0.0
+                return
             self._handle_pending_menu_fullscreen(current_time)
             self._poll_hat_events(active_gamepad, current_time)
             self._poll_axis_events(active_gamepad, current_time)

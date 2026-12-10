@@ -378,7 +378,7 @@ def test_tray_exit_shuts_down_after_minimizing(monkeypatch: MonkeyPatch) -> None
     monkeypatch.setattr(window_module.display_config, "get_fullscreen", lambda: True)
     watcher = MagicMock()
     window = SimpleNamespace(
-        hide=MagicMock(), system_theme_watcher=watcher,
+        hide=MagicMock(), system_theme_watcher=watcher, startup_load_timer=MagicMock(),
         theme=SimpleNamespace(), game_library_manager=SimpleNamespace(sizeSlider=object()),
         game_processes={}, install_process=None, disc_image_manager=MagicMock(),
         _stopBackgroundWorkers=MagicMock(),
@@ -407,12 +407,14 @@ def test_tray_exit_shuts_down_after_minimizing(monkeypatch: MonkeyPatch) -> None
     assert not close()
     window.hide.assert_called_once_with()
     watcher.wait.assert_not_called()
+    window.startup_load_timer.stop.assert_not_called()
     switch_timer = MagicMock()
     switch_process = MagicMock()
     switch_process.state.return_value = window_module.QProcess.ProcessState.Running
     window._game_switch_timer = switch_timer
     window._game_switch_stop_process = switch_process
     manager.force_exit()
+    window.startup_load_timer.stop.assert_called_once_with()
     switch_timer.stop.assert_called_once_with()
     switch_process.kill.assert_called_once_with()
     switch_process.waitForFinished.assert_called_once_with()

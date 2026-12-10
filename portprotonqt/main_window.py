@@ -459,7 +459,6 @@ class MainWindow(
         self.startup_stack.addWidget(centralWidget)
         self.setCentralWidget(self.startup_stack)
         self.boot_animation: BootAnimation | None = None
-        self._boot_pending_load = False
         mainLayout = QVBoxLayout(centralWidget)
         mainLayout.setSpacing(0)
         mainLayout.setContentsMargins(0, 0, 0, 0)
@@ -631,8 +630,6 @@ class MainWindow(
             logger.warning("Qt Multimedia unavailable for boot video: %s", error)
             return
         self.boot_animation = animation
-        self._boot_pending_load = self.startup_load_timer.isActive()
-        self.startup_load_timer.stop()
         self.startup_stack.addWidget(animation)
         self.startup_stack.setCurrentWidget(animation)
         animation.finished.connect(self._finish_boot_animation)
@@ -649,9 +646,7 @@ class MainWindow(
         self.startup_stack.setCurrentIndex(0)
         self.startup_stack.removeWidget(animation)
         animation.deleteLater()
-        if self._boot_pending_load:
-            self._boot_pending_load = False
-            self.startup_load_timer.start()
+        self.game_library_manager._schedule_focus_first_card()
 
     def on_slider_released(self) -> None:
         """Delegate to game library manager."""
@@ -3636,6 +3631,9 @@ class MainWindow(
         # Full application close
         self._shutdown_started = True
         event.accept()
+        startup_timer = getattr(self, "startup_load_timer", None)
+        if startup_timer is not None:
+            startup_timer.stop()
         system_keyboard = getattr(self, 'system_keyboard', None)
         if system_keyboard is not None:
             system_keyboard.shutdown()
