@@ -3,7 +3,7 @@ import os
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QPalette, QResizeEvent, QWindow
+from PySide6.QtGui import QResizeEvent, QWindow
 from PySide6.QtWidgets import QApplication, QWidget
 
 from portprotonqt.logger import get_logger
@@ -37,10 +37,8 @@ class BootAnimation(QWidget):
         from PySide6.QtMultimediaWidgets import QVideoWidget
 
         super().__init__(parent)
-        palette = self.palette()
-        palette.setColor(QPalette.ColorRole.Window, QColor(theme.color_boot_animation))
-        self.setPalette(palette)
-        self.setAutoFillBackground(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setStyleSheet(theme.BOOT_ANIMATION_STYLE)
         self._video_path = video_path
         self._stopped = False
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)

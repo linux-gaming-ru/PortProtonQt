@@ -15,6 +15,7 @@ import portprotonqt.boot_animation as boot
 from portprotonqt.config import display_config
 from portprotonqt.main_window import MainWindow
 from portprotonqt.themes.standart.styles import constants
+from portprotonqt.themes.standart.styles.base import BOOT_ANIMATION_STYLE
 
 
 def test_theme_video_lookup(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
@@ -49,7 +50,8 @@ def startup(tmp_path: Path, monkeypatch: MonkeyPatch) -> Generator[Any, None, No
     monkeypatch.setattr(boot, "find_boot_video", lambda _name: str(tmp_path / "video.mp4"))
     monkeypatch.setattr(display_config, "get_boot_animation_enabled", lambda: True)
     window = cast(Any, QMainWindow())
-    window.theme = SimpleNamespace(color_boot_animation=constants.color_boot_animation,
+    window.setStyleSheet(f"QWidget {{ background: {constants.color_surface}; }}")
+    window.theme = SimpleNamespace(BOOT_ANIMATION_STYLE=BOOT_ANIMATION_STYLE,
                                    bootAnimationTimeoutMs=constants.bootAnimationTimeoutMs)
     window.current_theme_name = "test"
     window.startup_stack = QStackedWidget(window)
