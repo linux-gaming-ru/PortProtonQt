@@ -9,15 +9,16 @@ import sysconfig
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, QTemporaryFile, QTimer, Qt
+from PIL import Image
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSize, QTemporaryFile, QTimer, Qt, Signal
 from PySide6.QtGui import QHideEvent, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QCheckBox,
     QFormLayout,
     QGridLayout,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -397,12 +398,15 @@ _FPS_ONLY_COMPATIBLE_TOGGLES = frozenset({
 class MangoHudPreview(QLabel):
     """Show frames from a dedicated MangoHud OpenGL renderer."""
 
-    def __init__(self, parent: QWidget, size: int, render_size: int) -> None:
+    config_changed = Signal(str)
+
+    def __init__(self, parent: QWidget, max_height: int, render_size: QSize) -> None:
         super().__init__(parent)
-        self.setFixedSize(size, size)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(max_height)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
-        self._render_size = max(size, render_size)
+        self._render_size = render_size
         self._frames = bytearray()
         self._config: QTemporaryFile | None = None
         self._config_text: str | None = None
@@ -425,7 +429,6 @@ class MangoHudPreview(QLabel):
             return
         if self._renderer.state() != QProcess.ProcessState.NotRunning:
             return
-        self.show()
         library = self._find_library(system_layers)
         self._config = QTemporaryFile(self)
         if not self._config.open():
@@ -439,8 +442,10 @@ class MangoHudPreview(QLabel):
         env.insert('MANGOHUD_CONFIGFILE', self._config.fileName())
         self._renderer.setProcessEnvironment(env)
         self.setText(_("Preview"))
+        self.show()
         self._renderer.start(sys.executable, [
-            '-m', 'portprotonqt.dialogs.mangohud_preview_renderer', library, str(self._render_size),
+            '-m', 'portprotonqt.dialogs.mangohud_preview_renderer', library,
+            str(self._render_size.width()), str(self._render_size.height()),
         ])
 
     @staticmethod
@@ -470,24 +475,33 @@ class MangoHudPreview(QLabel):
             self._preview_failed()
             return
         self._config_text = config
+        self.config_changed.emit(config)
 
     def _read_frames(self) -> None:
         chunk = bytes(self._renderer.readAllStandardOutput().data())
         if self._config is None:
             return
         self._frames.extend(chunk)
-        size = self._render_size
-        stride = size * _RGB_BYTES_PER_PIXEL
-        frame_size = stride * size
+        width, height = self._render_size.width(), self._render_size.height()
+        stride = width * _RGB_BYTES_PER_PIXEL
+        frame_size = stride * height
         complete = len(self._frames) // frame_size * frame_size
         if complete:
             frame = bytes(self._frames[complete - frame_size:complete])
             del self._frames[:complete]
-            image = QImage(frame, size, size, stride, QImage.Format.Format_RGB888)
-            scaled = image.mirrored(False, True).scaled(
-                self.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation,
-            )
-            self.setPixmap(QPixmap.fromImage(scaled))
+            bounds = Image.frombytes('RGB', (width, height), frame).getbbox()
+            if bounds is None:
+                self.clear()
+                return
+            left, bottom, right, top = bounds
+            image = QImage(frame, width, height, stride, QImage.Format.Format_RGB888)
+            hud = image.copy(left, bottom, right - left, top - bottom).mirrored(False, True)
+            target = self.size()
+            if hud.size().boundedTo(target) != hud.size():
+                hud = hud.scaled(
+                    target, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation,
+                )
+            self.setPixmap(QPixmap.fromImage(hud))
 
     def _on_process_error(self, error: QProcess.ProcessError) -> None:
         if error == QProcess.ProcessError.FailedToStart:
@@ -586,7 +600,8 @@ class MangoHudSettingsMixin:
         scroll.setWidget(container)
 
         preview = MangoHudPreview(
-            self.mangohud_tab, self.theme.mangoHudPreviewSize, self.theme.mangoHudPreviewRenderSize,
+            self.mangohud_tab, self.theme.mangoHudPreviewSize,
+            QSize(self.theme.mangoHudPreviewRenderWidth, self.theme.mangoHudPreviewRenderSize),
         )
         self.mangohud_preview = preview
         preview.update_timer.timeout.connect(self._refresh_mangohud_preview)
@@ -600,10 +615,25 @@ class MangoHudSettingsMixin:
         for checkbox in (*self.mangohud_toggle_widgets.values(), *self.mangohud_fps_widgets.values()):
             checkbox.toggled.connect(preview.schedule_update)
         self.mangohud_extra_edit.textChanged.connect(preview.schedule_update)
-        row = QHBoxLayout()
-        row.addWidget(scroll, 1)
-        row.addWidget(preview, alignment=Qt.AlignmentFlag.AlignTop)
-        self.mangohud_tab_layout.addLayout(row)
+        preview.config_changed.connect(self._layout_mangohud_preview)
+        self.mangohud_tab_layout.addWidget(preview, alignment=Qt.AlignmentFlag.AlignTop)
+        self.mangohud_tab_layout.addWidget(scroll, 1)
+
+    def _layout_mangohud_preview(self, config: str) -> None:
+        preview = self.mangohud_preview
+        if preview is None:
+            return
+        options = dict(self._split_mangohud_token(line) for line in config.splitlines())
+        if self._mangohud_bool_value(options.get('horizontal'), False):
+            self.mangohud_tab_layout.setDirection(QBoxLayout.Direction.TopToBottom)
+            preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            preview.setMinimumWidth(0)
+            preview.setMaximumWidth(self.theme.mangoHudPreviewRenderWidth)
+            preview.setFixedHeight(self.theme.mangoHudPreviewHorizontalHeight)
+        else:
+            self.mangohud_tab_layout.setDirection(QBoxLayout.Direction.RightToLeft)
+            preview.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            preview.setFixedSize(self.theme.mangoHudPreviewSize, self.theme.mangoHudPreviewSize)
 
     def _add_mangohud_values_group(self, parent_layout):
         """Add MangoHud value controls."""

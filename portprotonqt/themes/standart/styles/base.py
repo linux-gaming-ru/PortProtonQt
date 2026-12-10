@@ -1,5 +1,7 @@
 from .constants import *
 
+BOOT_ANIMATION_STYLE = f"BootAnimation {{ background: {color_boot_animation}; }}"
+
 # GLOBAL STYLE FOR WINDOW (BACKGROUND), LABELS, BUTTONS
 MAIN_WINDOW_STYLE = f"""
     QWidget {{

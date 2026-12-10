@@ -423,9 +423,6 @@ msgstr ""
 msgid "Refresh Grid"
 msgstr ""
 
-msgid "Cannot launch game while another game is running"
-msgstr ""
-
 #, python-brace-format
 msgid "Failed to launch game: {0}"
 msgstr ""
@@ -441,6 +438,15 @@ msgid "File not found: {0}"
 msgstr ""
 
 msgid "Start"
+msgstr ""
+
+msgid "Cannot launch game while another game is running"
+msgstr ""
+
+msgid "Stopping the current game may also close other PortProton games."
+msgstr ""
+
+msgid "Stop and Launch"
 msgstr ""
 
 msgid "Prefix not found"

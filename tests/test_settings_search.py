@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from PySide6.QtCore import QByteArray, QEvent, QRect, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtNetwork import QNetworkReply
 from PySide6.QtTest import QTest
@@ -362,23 +362,47 @@ def test_mangohud_preview_updates_private_config_and_stops_on_hide(
     monkeypatch.setattr(module, 'QTemporaryFile', lambda parent: QTemporaryFile(str(tmp_path / 'preview.XXXXXX'), parent))
     monkeypatch.setattr(module.MangoHudPreview, '_find_library', staticmethod(lambda _system: '/mock/libMangoHud.so'))
     parent = QWidget()
-    parent.show()
-    preview = module.MangoHudPreview(parent, 100, 160)
+    parent.resize(300, 200)
+    preview = module.MangoHudPreview(parent, 100, QSize(320, 160))
+    settings = MangoHudSettingsMixin()
+    settings.theme = SimpleNamespace(
+        mangoHudPreviewSize=100, mangoHudPreviewHorizontalHeight=60, mangoHudPreviewRenderWidth=320,
+    )
+    settings.mangohud_preview = preview
+    layout = settings.mangohud_tab_layout = QVBoxLayout(parent)
+    button = QPushButton(parent)
+    layout.addWidget(preview, alignment=Qt.AlignmentFlag.AlignTop)
+    layout.addWidget(button, 1)
+    preview.config_changed.connect(settings._layout_mangohud_preview)
     process = preview._renderer
     start = Mock()
     kill = Mock()
     monkeypatch.setattr(process, 'start', start)
     monkeypatch.setattr(process, 'kill', kill)
 
+    parent.show()
     preview.start('fps_only\nposition=bottom-right\n', False)
     env = process.processEnvironment()
     config = Path(env.value('MANGOHUD_CONFIGFILE'))
     assert config.read_text() == 'fps_only\nposition=bottom-right\n'
     assert not env.contains('MANGOHUD_CONFIG')
     assert module.os.environ['MANGOHUD_CONFIGFILE'] == '/game/MangoHud.conf'
-    preview.update_config('fps_only\n')
-    assert config.read_text() == 'fps_only\n'
-    start.assert_called_once()
+    layout.activate()
+    assert preview.x() > button.geometry().right()
+    assert parent.rect().contains(preview.geometry())
+    preview.update_config('fps_only\nhorizontal\n')
+    assert config.read_text() == 'fps_only\nhorizontal\n'
+    layout.activate()
+    assert preview.y() < button.y()
+    assert preview.height() == 60
+    preview.update_config('fps_only\nhorizontal=0\n')
+    layout.activate()
+    assert preview.x() > button.geometry().right()
+    assert parent.rect().contains(preview.geometry())
+    start.assert_called_once_with(module.sys.executable, [
+        '-m', 'portprotonqt.dialogs.mangohud_preview_renderer', '/mock/libMangoHud.so',
+        '320', '160',
+    ])
     monkeypatch.setattr(process, 'state', lambda: QProcess.ProcessState.Running)
     preview.schedule_update()
     parent.hide()
@@ -387,21 +411,32 @@ def test_mangohud_preview_updates_private_config_and_stops_on_hide(
     assert not preview.update_timer.isActive()
 
 
-def test_mangohud_preview_scales_wider_frame_without_cropping(monkeypatch: pytest.MonkeyPatch) -> None:
-    from PySide6.QtCore import QByteArray, QTemporaryFile
+@pytest.mark.parametrize(('width', 'hud_size', 'expected'), [
+    (500, QSize(90, 120), QSize(90, 120)),
+    (500, QSize(300, 30), QSize(300, 30)),
+    (120, QSize(300, 30), QSize(120, 12)),
+])
+def test_mangohud_preview_fits_visible_hud_instead_of_full_frame(
+    monkeypatch: pytest.MonkeyPatch, width: int, hud_size: QSize, expected: QSize,
+) -> None:
+    from PySide6.QtCore import QTemporaryFile
     from portprotonqt.dialogs.settings_mangohud import MangoHudPreview
 
     parent = QWidget()
-    preview = MangoHudPreview(parent, 100, 160)
+    preview = MangoHudPreview(parent, 160, QSize(320, 160))
+    preview.resize(width, preview.height())
     preview._config = QTemporaryFile(preview)
-    row = b'\x00\x00\x00' * 150 + b'\xff\x00\x00' * 10
-    frame = row * 160
+    black, red = b'\x00\x00\x00', b'\xff\x00\x00'
+    row = black * 10 + red * hud_size.width() + black * (310 - hud_size.width())
+    frame = row * hud_size.height() + black * (320 * (160 - hud_size.height()))
     monkeypatch.setattr(preview._renderer, 'readAllStandardOutput', lambda: QByteArray(frame))
 
+    viewport_size = preview.size()
     preview._read_frames()
 
+    assert preview.size() == viewport_size
     image = preview.pixmap().toImage()
-    assert image.size() == preview.size()
+    assert image.size() == expected
     assert image.pixelColor(image.width() - 1, image.height() // 2).red() == 255
     preview.stop()
 

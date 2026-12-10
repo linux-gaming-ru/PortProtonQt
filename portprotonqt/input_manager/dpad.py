@@ -311,6 +311,9 @@ class DpadInputMixin(InputMixin):
 
     @Slot(int, int, float)
     def handle_dpad_slot(self, code: int, value: int, current_time: float) -> None:
+        if getattr(self._parent, "boot_animation", None) is not None:
+            self._reset_dpad_repeat()
+            return
         keyboard = getattr(self._parent, 'system_keyboard', None)
         if keyboard is not None and keyboard.isVisible():
             if value == 0 or self._should_skip_regular_events():

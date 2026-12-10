@@ -962,15 +962,30 @@ When no `ICON_COLORS` entry matches an `AutoSizeButton` state, the button falls 
 
 ## Boot animation (optional)
 
-Place `bootanimation.webm` beside the theme's `styles.py`; missing videos are
+Place `bootanimation.mp4` beside the theme's `styles.py`; missing videos are
 inherited from parent themes. It plays with audio inside the main window only
 in fullscreen, including the automatic transition when a gamepad is connected.
 Minimized and windowed launches skip it, including windowed ppqtos.
 The “Disable Boot Animation” checkbox in settings disables playback.
 A key press, mouse click, or gamepad button skips playback. `bootAnimationTimeoutMs` defaults to
-30000; `color_boot_animation` sets the background and letterbox color.
+30000.
 
-Video specifications: WebM container, VP9 video, optional Opus audio;
+The boot page uses its own `BOOT_ANIMATION_STYLE`, separate from `MAIN_WINDOW_STYLE`.
+The standard style uses `color_boot_animation` (`#000000` by default) for the
+background before the first frame and in the bars around the video. A theme that
+inherits directly from `standart` can change just that color in `styles.py`.
+To override the complete style (including in themes with an intermediate parent),
+define `BOOT_ANIMATION_STYLE` explicitly in your `styles.py`:
+
+```python
+color_boot_animation = "#101014"
+BOOT_ANIMATION_STYLE = f"BootAnimation {{ background: {color_boot_animation}; }}"
+```
+
+Keep the `BootAnimation` selector to target the boot page without styling the
+video widget or the rest of the window. This does not change pixels in the MP4.
+
+Video specifications: MP4 container, H.264 video, optional AAC audio;
 1920×1080 or 1280×800, 30 or 60 FPS. Recommended duration: 3–5 seconds;
 the default playback timeout is 30 seconds. Aspect ratio is preserved.
 

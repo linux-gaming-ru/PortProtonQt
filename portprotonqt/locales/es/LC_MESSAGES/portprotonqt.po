@@ -437,9 +437,6 @@ msgstr "Extrayendo"
 msgid "Refresh Grid"
 msgstr "Actualizar cuadrícula"
 
-msgid "Cannot launch game while another game is running"
-msgstr "No se puede iniciar el juego mientras hay otro en ejecución"
-
 #, python-brace-format
 msgid "Failed to launch game: {0}"
 msgstr "Error al iniciar el juego: {0}"
@@ -456,6 +453,16 @@ msgstr "Archivo no encontrado: {0}"
 
 msgid "Start"
 msgstr "Iniciar"
+
+msgid "Cannot launch game while another game is running"
+msgstr "No se puede iniciar el juego mientras hay otro en ejecución"
+
+msgid "Stopping the current game may also close other PortProton games."
+msgstr ""
+
+#, fuzzy
+msgid "Stop and Launch"
+msgstr "ÚLTIMO LANZAMIENTO"
 
 msgid "Prefix not found"
 msgstr "Prefijo no encontrado"
