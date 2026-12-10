@@ -44,6 +44,9 @@ CONF_DEF_SIZE = (800, 260)
 CONF_FALLBACK_FONT_EXTRA = 6
 CONF_SCROLLBACK_LINES = 2000
 CONF_RENDER_INTERVAL_MS = 16
+CONF_BULK_RENDER_INTERVAL_MS = 100
+CONF_PTY_READ_SIZE = 4096
+CONF_PTY_READ_BUDGET = 512 * 1024
 CONF_GAMEPAD_POLL_INTERVAL_MS = 50
 
 XDG_DATA_HOME = os.getenv(
@@ -78,6 +81,8 @@ class TerminalScheme:
     terminal_ansi_colors: list[str] = field(
         default_factory=lambda: [""] * 256
     )
+
+PLAIN_TERMINAL_LINES_RE = re.compile(r"(?:[ -~]*\r?\n)+")
 
 CMD_CONTROL_RE = re.compile(
     r"(?:"
@@ -314,7 +319,7 @@ def _is_cmd_mode(args: argparse.Namespace) -> bool:
 
 
 class TerminalCell:
-    """A character and its text attributes in the terminal buffer."""
+    """A character and its text attributes, shared without mutation."""
 
     def __init__(
         self, char: str = " ", text_format: QTextCharFormat | None = None
@@ -332,6 +337,8 @@ class TerminalScreen:
         self.rows = rows
         self.columns = columns
         self.colors = colors
+        self.default_foreground = QColor(Qt.GlobalColor.white)
+        self.default_background = QColor(Qt.GlobalColor.black)
         self.cursor_row = 0
         self.cursor_column = 0
         self.pending_wrap = False
@@ -340,12 +347,16 @@ class TerminalScreen:
         self.saved_cursor = (0, 0)
         self.bell_count = 0
         self.current_format = QTextCharFormat()
+        self.blank_cell = TerminalCell()
+        self._ascii_cells: dict[str, TerminalCell] = {}
         self.buffer = self._blank_buffer()
         self.history: list[list[TerminalCell]] = []
         self.scroll_top = 0
         self.scroll_bottom = rows - 1
         self.responses: list[str] = []
         self.pending_input = ""
+        self.control_string = ""
+        self.osc_query: str | None = None
         self.main_state: tuple[
             Any, int, int, tuple[int, int], QTextCharFormat
         ] | None = None
@@ -370,10 +381,20 @@ class TerminalScreen:
             text = self.pending_input + text
             self.pending_input = ""
         index = 0
+        batch_start = text.find("\n") + 1
+        if batch_start == 0:
+            batch_start = len(text)
         while index < len(text):
+            if index == batch_start:
+                index = self._feed_plain_lines(text, index)
+                if index == len(text):
+                    break
             char = text[index]
-            if char == "\x1b":
-                next_index = self._read_escape(text, index + 1)
+            if self.control_string or char == "\x1b":
+                if self.control_string:
+                    next_index = self._read_control_string(text, index)
+                else:
+                    next_index = self._read_escape(text, index + 1)
                 if next_index is None:
                     self.pending_input = text[index:]
                     break
@@ -381,6 +402,43 @@ class TerminalScreen:
             else:
                 self._put_char(char)
                 index += 1
+
+    def _feed_plain_lines(self, text: str, start: int) -> int:
+        if (
+            self.control_string
+            or self.main_state is not None
+            or self.scroll_top != 0
+            or self.scroll_bottom != self.rows - 1
+            or self.cursor_row != self.scroll_bottom
+            or self.cursor_column != 0
+            or self.pending_wrap
+            or self.buffer[-1].count(self.blank_cell) != self.columns
+        ):
+            return start
+        end = text.rfind("\n", start) + 1
+        if end <= start or not PLAIN_TERMINAL_LINES_RE.fullmatch(text, start, end):
+            return start
+        lines = text[start:end].splitlines()
+        if any(len(line) > self.columns for line in lines):
+            return start
+        rows = self.buffer[:-1]
+        limit = CONF_SCROLLBACK_LINES + len(rows)
+        if len(lines) >= limit:
+            self.history.clear()
+            rows = []
+            lines = lines[-limit:]
+        for char in set(text[start:end]).difference("\r\n", self._ascii_cells):
+            self._ascii_cells[char] = TerminalCell(char, self.current_format)
+        cells = self._ascii_cells.__getitem__
+        rows.extend(
+            list(map(cells, line)) + [self.blank_cell] * (self.columns - len(line))
+            for line in lines
+        )
+        scrolled = len(rows) - self.rows + 1
+        self.history.extend(rows[:scrolled])
+        del self.history[:-CONF_SCROLLBACK_LINES]
+        self.buffer = rows[scrolled:] + [self._blank_line()]
+        return end
 
     def pop_responses(self) -> list[str]:
         responses = self.responses
@@ -414,18 +472,17 @@ class TerminalScreen:
         return last
 
     def _blank_buffer(self) -> list[list[TerminalCell]]:
-        return [
-            [TerminalCell() for _column in range(self.columns)]
-            for _row in range(self.rows)
-        ]
+        return [self._blank_line() for _row in range(self.rows)]
 
     def _read_escape(self, text: str, index: int) -> int | None:
         if index >= len(text):
             return None
         if text[index] == "[":
             return self._read_csi(text, index + 1)
-        if text[index] == "]":
-            return self._read_osc(text, index + 1)
+        if text[index] in "]PX^_":  # OSC, DCS, SOS, PM, APC
+            self.control_string = text[index]
+            self.osc_query = "" if text[index] == "]" else None
+            return index + 1
         if text[index] in ("(", ")", "*", "+"):
             if index + 1 >= len(text):
                 return None
@@ -444,34 +501,47 @@ class TerminalScreen:
     def _read_csi(self, text: str, index: int) -> int | None:
         start = index
         while index < len(text):
-            if "@" <= text[index] <= "~":
-                self._apply_csi(text[start:index], text[index])
+            char = text[index]
+            if char == "\x1b":
+                return index
+            if char in "\x18\x1a":
+                return index + 1
+            if "@" <= char <= "~":
+                self._apply_csi(text[start:index], char)
                 return index + 1
             index += 1
         return None
 
-    def _read_osc(self, text: str, index: int) -> int | None:
-        start = index
+    def _read_control_string(self, text: str, index: int) -> int | None:
+        queries = {"10;?": self.default_foreground, "11;?": self.default_background}
         while index < len(text):
-            if text[index] == "\a":
-                self._apply_osc(text[start:index])
-                return index + 1
-            if text.startswith("\x1b\\", index):
-                self._apply_osc(text[start:index])
-                return index + 2
+            char = text[index]
+            if char == "\x1b" and index + 1 == len(text):
+                return None
+            terminator = text.startswith("\x1b\\", index)
+            osc_bell = char == "\a" and self.control_string == "]"
+            if terminator or osc_bell or char in "\x18\x1a\x1b":
+                query = self.osc_query
+                if (terminator or osc_bell) and query is not None and query in queries:
+                    color = queries[query]
+                    rgb = "/".join(
+                        f"{component * 257:04x}"
+                        for component in (color.red(), color.green(), color.blue())
+                    )
+                    self.responses.append(f"\x1b]{query[:2]};rgb:{rgb}\x1b\\")
+                self.control_string = ""
+                self.osc_query = None
+                if terminator:
+                    return index + 2
+                return index if char == "\x1b" else index + 1
+            if self.osc_query is not None:
+                candidate = self.osc_query + char
+                self.osc_query = (
+                    candidate if any(query.startswith(candidate) for query in queries)
+                    else None
+                )
             index += 1
-        return None
-
-    def _apply_osc(self, text: str) -> None:
-        if text == "11;?":
-            self.responses.append(f"\x1b]11;{self._background_response()}\x1b\\")
-
-    def _background_response(self) -> str:
-        color = self.colors[0] if self.colors else QColor("#000000")
-        red = color.red() * 257
-        green = color.green() * 257
-        blue = color.blue() * 257
-        return f"rgb:{red:04x}/{green:04x}/{blue:04x}"
+        return index
 
     def _put_char(self, char: str) -> None:
         if char == "\n":
@@ -497,9 +567,12 @@ class TerminalScreen:
             self.cursor_column = 0
             self._linefeed()
             self.pending_wrap = False
-        self.buffer[self.cursor_row][self.cursor_column] = TerminalCell(
-            char, self.current_format
-        )
+        cell = self._ascii_cells.get(char)
+        if cell is None:
+            cell = TerminalCell(char, self.current_format)
+            if char.isascii():
+                self._ascii_cells[char] = cell
+        self.buffer[self.cursor_row][self.cursor_column] = cell
         if self.cursor_column >= self.columns - 1:
             if self.wrap_enabled:
                 self.pending_wrap = True
@@ -513,9 +586,7 @@ class TerminalScreen:
         self.cursor_row += 1
 
     def _append_history(self, line: list[TerminalCell]) -> None:
-        self.history.append(
-            [TerminalCell(cell.char, cell.text_format) for cell in line]
-        )
+        self.history.append(line)
         if len(self.history) > CONF_SCROLLBACK_LINES:
             del self.history[: len(self.history) - CONF_SCROLLBACK_LINES]
 
@@ -604,6 +675,7 @@ class TerminalScreen:
         self.saved_cursor = (0, 0)
         self.bell_count = 0
         self.current_format = QTextCharFormat()
+        self._ascii_cells.clear()
         self.buffer = self._blank_buffer()
         self.scroll_top = 0
         self.scroll_bottom = self.rows - 1
@@ -632,6 +704,7 @@ class TerminalScreen:
         self.pending_wrap = False
         self.saved_cursor = saved_cursor
         self.current_format = QTextCharFormat(text_format)
+        self._ascii_cells.clear()
         self.main_state = None
         self.scroll_top = 0
         self.scroll_bottom = self.rows - 1
@@ -654,7 +727,7 @@ class TerminalScreen:
         return fitted
 
     def _fit_row(self, row: list[TerminalCell], columns: int) -> list[TerminalCell]:
-        fitted = [TerminalCell() for _column in range(columns)]
+        fitted = [self.blank_cell] * columns
         limit = min(columns, len(row))
         fitted[:limit] = row[:limit]
         return fitted
@@ -748,7 +821,7 @@ class TerminalScreen:
             self.buffer.insert(self.scroll_bottom, self._blank_line())
 
     def _blank_line(self) -> list[TerminalCell]:
-        return [TerminalCell() for _column in range(self.columns)]
+        return [self.blank_cell] * self.columns
 
     def _erase_display(self, mode: int) -> None:
         if mode in (2, 3):
@@ -779,6 +852,7 @@ class TerminalScreen:
             self.buffer[row][column] = TerminalCell()
 
     def _apply_sgr(self, values: list[int]) -> None:
+        self._ascii_cells.clear()
         values = values or [0]
         index = 0
         while index < len(values):
@@ -904,6 +978,7 @@ class TerminalWidget(QPlainTextEdit):
             self.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         self.terminal_screen: TerminalScreen | None = None
+        self._rendered_history: list[list[TerminalCell]] = []
         self.cmd_input_start: int | None = None
         self.cmd_echo_pending = ""
         self.cmd_echo_buffer = ""
@@ -1045,20 +1120,25 @@ class TerminalWidget(QPlainTextEdit):
     def _read_pty(self) -> None:
         if self.pty_fd is None:
             return
-        try:
-            data = os.read(self.pty_fd, 4096)
-        except BlockingIOError:
-            return
-        except OSError as e:
-            if e.errno == errno.EIO:
+        data = bytearray()
+        while len(data) < CONF_PTY_READ_BUDGET:
+            try:
+                chunk = os.read(self.pty_fd, CONF_PTY_READ_SIZE)
+            except BlockingIOError:
+                break
+            except OSError as e:
+                if e.errno != errno.EIO:
+                    logger.warning("Terminal read failed: %s", e)
+                    break
+                chunk = b""
+            if not chunk:
                 if self.notifier is not None:
                     self.notifier.setEnabled(False)
-                return
-            logger.warning("Terminal read failed: %s", e)
-            return
+                break
+            data.extend(chunk)
+            if self.cmd_mode:
+                break
         if not data:
-            if self.notifier is not None:
-                self.notifier.setEnabled(False)
             return
         text = self.output_decoder.decode(data)
         if self.cmd_mode:
@@ -1139,7 +1219,7 @@ class TerminalWidget(QPlainTextEdit):
                 self._handle_bell()
             for response in self.terminal_screen.pop_responses():
                 self._write_pty(response)
-            self._schedule_screen_render()
+            self._schedule_screen_render(bulk=len(text) >= CONF_PTY_READ_SIZE)
             return
 
         cursor = self.textCursor()
@@ -1187,25 +1267,47 @@ class TerminalWidget(QPlainTextEdit):
             Qt.Key.Key_F12: "\x1b[24~",
         }.get(key, "")
 
-    def _schedule_screen_render(self) -> None:
+    def _schedule_screen_render(self, bulk: bool = False) -> None:
         if self.render_timer.isActive():
             return
-        self.render_timer.start(CONF_RENDER_INTERVAL_MS)
+        interval = CONF_BULK_RENDER_INTERVAL_MS if bulk else CONF_RENDER_INTERVAL_MS
+        self.render_timer.start(interval)
 
     def _render_screen(self) -> None:
         terminal_screen = self.terminal_screen
         if terminal_screen is None:
             return
-        cursor = self.textCursor()
-        cursor.beginEditBlock()
-        cursor.select(QTextCursor.SelectionType.Document)
-        cursor.removeSelectedText()
         lines = terminal_screen.display_lines()
-        for y, line in enumerate(lines):
+        history = lines[:-terminal_screen.rows]
+        previous = self._rendered_history
+        dropped = len(previous)
+        if history:
+            dropped = next(
+                (i for i, line in enumerate(previous) if line is history[0]),
+                dropped,
+            )
+        # Scrollback only appends rows and drops them from the front.
+        retained = len(previous) - dropped
+        document = self.document()
+        cursor = QTextCursor(document)
+        cursor.beginEditBlock()
+        if retained and dropped:
+            cursor.setPosition(
+                document.findBlockByNumber(dropped).position(),
+                QTextCursor.MoveMode.KeepAnchor,
+            )
+            cursor.removeSelectedText()
+        cursor.setPosition(document.findBlockByNumber(retained).position())
+        cursor.movePosition(
+            QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor
+        )
+        cursor.removeSelectedText()
+        for y, line in enumerate(lines[retained:]):
             if y:
                 cursor.insertBlock()
             self._render_screen_line(cursor, line)
         cursor.endEditBlock()
+        self._rendered_history = history if document.blockCount() == len(lines) else []
         self._move_to_screen_cursor(cursor)
         self.ensureCursorVisible()
 
@@ -1215,27 +1317,33 @@ class TerminalWidget(QPlainTextEdit):
         terminal_screen = self.terminal_screen
         if terminal_screen is None:
             return
+        blank = terminal_screen.blank_cell
+        padding = line.count(blank)
+        limit = len(line) - padding
+        if padding and line.index(blank) != limit:
+            padding = 0
+            limit = len(line)
         start = 0
-        while start < terminal_screen.columns:
+        while start < limit:
             text_format = line[start].text_format
             end = start + 1
-            while (
-                end < terminal_screen.columns
-                and line[end].text_format == text_format
-            ):
+            while end < limit and line[end].text_format == text_format:
                 end += 1
             text = "".join(cell.char for cell in line[start:end])
+            if end == limit and padding and text_format == blank.text_format:
+                text += " " * padding
+                padding = 0
             cursor.insertText(text, text_format)
             start = end
+        if padding:
+            cursor.insertText(" " * padding, blank.text_format)
 
     def _move_to_screen_cursor(self, cursor: QTextCursor) -> None:
         terminal_screen = self.terminal_screen
         if terminal_screen is None:
             return
-        cursor.movePosition(QTextCursor.MoveOperation.Start)
-        cursor.movePosition(
-            QTextCursor.MoveOperation.Down, n=terminal_screen.display_cursor_row()
-        )
+        block = self.document().findBlockByNumber(terminal_screen.display_cursor_row())
+        cursor.setPosition(block.position())
         cursor.movePosition(
             QTextCursor.MoveOperation.Right, n=terminal_screen.cursor_column
         )
@@ -1878,10 +1986,10 @@ def build_command(args: argparse.Namespace) -> list[str]:
     return [default_shell()]
 
 
-def apply_palette(widget: QPlainTextEdit, theme: object | None) -> None:
-    """Apply terminal colors from the selected theme."""
-    background_color = _theme_color(theme, "color_bg")
-    foreground_color = _theme_color(theme, "color_text")
+def apply_palette(widget: TerminalWidget, theme: object | None) -> None:
+    """Apply terminal scheme colors and app theme scrollbar styles."""
+    background_color = _theme_color(theme, "color_b")
+    foreground_color = _theme_color(theme, "color_f")
     selection_f = _theme_color(theme, "color_selection_f")
     selection_b = _theme_color(theme, "color_selection_b")
     opacity = getattr(theme, "background_opacity", 1.0)
@@ -1910,9 +2018,8 @@ def apply_palette(widget: QPlainTextEdit, theme: object | None) -> None:
         elif bg_layout in ("scaled", "cscaled"):
             style_parts.append("background-position: center; background-repeat: no-repeat; background-attachment: fixed;")
 
-    if style_parts:
-        style = f"QPlainTextEdit {{ {' '.join(style_parts)} border: none; }}"
-        widget.setStyleSheet(style)
+    style = f"QPlainTextEdit {{ {' '.join(style_parts)} border: none; }}"
+    widget.setStyleSheet(style + getattr(widget.app_theme, "SCROLL_STYLE", ""))
 
     palette = widget.palette()
     if background_color.isValid():
@@ -1927,6 +2034,9 @@ def apply_palette(widget: QPlainTextEdit, theme: object | None) -> None:
         palette.setColor(QPalette.ColorRole.Highlight, selection_b)
 
     widget.setPalette(palette)
+    if widget.terminal_screen is not None:
+        widget.terminal_screen.default_foreground = palette.color(QPalette.ColorRole.Text)
+        widget.terminal_screen.default_background = palette.color(QPalette.ColorRole.Base)
 
 
 def main(argv: list[str] | None = None) -> int:

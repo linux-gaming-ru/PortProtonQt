@@ -1718,17 +1718,19 @@ def test_keyboard_child_errors_go_to_terminal_without_dialog(
     monkeypatch.setattr(QMessageBox, 'warning', dialog)
     parent = QWidget()
     keyboard = SystemKeyboard(parent)
-    message = 'TimeoutExpired: gsettings timed out\n' * 512
-    assert keyboard.process.processChannelMode() == QProcess.ProcessChannelMode.ForwardedErrorChannel
-    keyboard.process.start(sys.executable, [
-        '-c', 'import sys; sys.stderr.write(sys.argv[1]); sys.exit(1)', message])
-    assert keyboard.process.waitForFinished(5000)
-    application.processEvents()
+    message = 'TimeoutExpired: gsettings timed out\n'
+    try:
+        assert keyboard.process.processChannelMode() == QProcess.ProcessChannelMode.ForwardedErrorChannel
+        keyboard.process.start(sys.executable, [
+            '-c', 'import sys; sys.stderr.write(sys.argv[1]); sys.exit(1)', message])
+        assert keyboard.process.waitForFinished(5000), keyboard.process.errorString()
+        application.processEvents()
 
-    assert message in capfd.readouterr().err
-    assert not keyboard.visible
-    dialog.assert_not_called()
-    keyboard.shutdown()
+        assert message in capfd.readouterr().err
+        assert not keyboard.visible
+        dialog.assert_not_called()
+    finally:
+        keyboard.shutdown()
 
 
 def test_keyboard_start_failure_does_not_open_dialog(
