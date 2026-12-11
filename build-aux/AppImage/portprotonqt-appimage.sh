@@ -43,6 +43,10 @@ GAMEPAD_LIBRARY=$(find /usr/lib -type f \
 	-path '*/site-packages/portprotonqt/libportprotonqt_gamepad.so' \
 	-print -quit)
 test -n "$GAMEPAD_LIBRARY"
+KEYBOARD_LIBRARY=$(find /usr/lib -type f \
+	-path '*/site-packages/portprotonqt/libportprotonqt_keyboard.so' \
+	-print -quit)
+test -n "$KEYBOARD_LIBRARY"
 quick-sharun \
 	/usr/bin/portprotonqt* \
 	/usr/bin/bash \
@@ -50,6 +54,7 @@ quick-sharun \
 	/usr/bin/update-mime-database \
 	/usr/bin/vk_gpu_info \
 	"$GAMEPAD_LIBRARY" \
+	"$KEYBOARD_LIBRARY" \
 	/usr/lib/libQt6Core.so* \
 	/usr/lib/libQt6Gui.so* \
 	/usr/lib/libQt6Multimedia.so* \
