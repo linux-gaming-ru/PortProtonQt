@@ -1,6 +1,7 @@
 """Settings dialog for PortProtonQt."""
 
 import os
+import platform
 import re
 import subprocess
 from html import escape
@@ -709,6 +710,10 @@ class ExeSettingsDialog(
 
         for key in self.blocked_keys:
             self.current_settings[key] = '0'
+
+        if self.game_source != 'native' and platform.machine().lower() in ('aarch64', 'arm64'):
+            self.blocked_keys.add('PW_USE_SUPPLIED_DXVK_VKD3D')
+            self.current_settings['PW_USE_SUPPLIED_DXVK_VKD3D'] = '1'
 
         wine_key = 'PW_DEFAULT_WINE_USE' if self.user_conf else 'PW_WINE_USE'
         current_wine_version = self.current_settings.get(wine_key)

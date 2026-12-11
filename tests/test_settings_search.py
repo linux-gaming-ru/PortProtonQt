@@ -1,6 +1,7 @@
 """Tests for searching MangoHud, vkBasalt, and Gamescope settings."""
 
 import subprocess
+from unittest.mock import MagicMock
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -46,6 +47,29 @@ from portprotonqt.dialogs.settings_vkbasalt import VkBasaltSettingsMixin
 
 
 _application = QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize("machine, blocked", [("aarch64", True), ("arm64", True), ("x86_64", False)])
+@pytest.mark.parametrize("user_conf", [False, True])
+def test_bundled_dxvk_vkd3d_setting_is_locked_on_arm64(
+    monkeypatch: pytest.MonkeyPatch, machine: str, blocked: bool, user_conf: bool,
+) -> None:
+    from PySide6.QtCore import QProcess
+    from portprotonqt.dialogs import settings_dialog as module
+
+    key = "PW_USE_SUPPLIED_DXVK_VKD3D"
+    monkeypatch.setattr(module.platform, "machine", lambda: machine)
+    monkeypatch.setattr(module, "_get_numa_nodes", lambda: [])
+    dialog = MagicMock(user_conf=user_conf, game_source="local", plugins_ver=None)
+    dialog.toggle_settings = {key: "Bundled DXVK/VKD3D"}
+    dialog.lg_dist_aliases = {}
+    dialog.sender.return_value.readAllStandardOutput.return_value = QByteArray(f"{key}=0".encode())
+
+    module.ExeSettingsDialog.on_show_ppdb_finished(dialog, 0, QProcess.ExitStatus.NormalExit)
+
+    assert (key in dialog.blocked_keys) is blocked
+    assert dialog.current_settings[key] == ("1" if blocked else "0")
+    dialog.populate_table.assert_called_once_with()
 
 
 def test_reshade_renodx_catalog_keeps_saved_selection() -> None:
