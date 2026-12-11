@@ -239,13 +239,15 @@ def test_open_wine_folder_creates_and_opens_dist(tmp_path, monkeypatch) -> None:
     assert opened_urls[0].toLocalFile() == str(wine_folder)
 
 
+@pytest.mark.parametrize("layout", ["", "files", "dist"])
+@pytest.mark.parametrize("bin_dir", ["bin", "bin-arm64", "bin-wow64"])
 def test_disabled_steam_proton_scanning_keeps_local_versions(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layout: str, bin_dir: str,
 ) -> None:
     manager = ProtonManager.__new__(ProtonManager)
     manager.portproton_location = str(tmp_path)
     local_wine = tmp_path / "data" / "dist" / "LocalWine"
-    wine_binary = local_wine / "bin" / "wine"
+    wine_binary = local_wine / layout / bin_dir / "wine"
     wine_binary.parent.mkdir(parents=True)
     wine_binary.touch()
     monkeypatch.setattr("portprotonqt.dialogs.proton_manager.ui_config.get_disable_steam_proton_scanning", lambda: True)

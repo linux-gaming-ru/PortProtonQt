@@ -657,11 +657,11 @@ class ProtonManager(DraggableDialog):
     def is_installed_version_dir(self, version_path: str) -> bool:
         if not os.path.isdir(version_path):
             return False
-        if os.path.isfile(os.path.join(version_path, "bin", "wine")):
-            return True
-        if os.path.isfile(os.path.join(version_path, "files", "bin", "wine")):
-            return True
-        return os.path.isfile(os.path.join(version_path, "dist", "bin", "wine"))
+        return any(
+            os.path.isfile(os.path.join(version_path, layout, bin_dir, "wine"))
+            for layout in ("", "files", "dist")
+            for bin_dir in ("bin", "bin-arm64", "bin-wow64")
+        )
 
     def add_installed_row(self, table, row_index, version_name, version_path):
         checkbox_widget = QWidget()
