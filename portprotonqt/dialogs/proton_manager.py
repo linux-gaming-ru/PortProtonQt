@@ -314,7 +314,8 @@ class ProtonManager(DraggableDialog):
         tabs = []
         for source_name, entries in metadata.items():
             filtered_entries = self.filter_entries_by_cpu_level(entries, source_name)
-            tabs.append((source_name, sorted(filtered_entries, key=version_sort_key)))
+            if filtered_entries:
+                tabs.append((source_name, sorted(filtered_entries, key=version_sort_key)))
         tabs.sort(key=lambda item: (item[0] != 'proton_lg', item[0]))
         self.selected_assets.clear()
         self.tab_widget.clear()
@@ -362,7 +363,8 @@ class ProtonManager(DraggableDialog):
         tabs_dict = {}
         for source_key, entries in metadata.items():
             filtered_entries = self.filter_entries_by_cpu_level(entries, source_key)
-            tabs_dict[source_key] = filtered_entries
+            if filtered_entries:
+                tabs_dict[source_key] = filtered_entries
         if 'proton_lg' in tabs_dict:
             if self.create_tab_from_entries('proton_lg', tabs_dict['proton_lg']):
                 pass
@@ -655,11 +657,11 @@ class ProtonManager(DraggableDialog):
     def is_installed_version_dir(self, version_path: str) -> bool:
         if not os.path.isdir(version_path):
             return False
-        if os.path.isfile(os.path.join(version_path, "bin", "wine")):
-            return True
-        if os.path.isfile(os.path.join(version_path, "files", "bin", "wine")):
-            return True
-        return os.path.isfile(os.path.join(version_path, "dist", "bin", "wine"))
+        return any(
+            os.path.isfile(os.path.join(version_path, layout, bin_dir, "wine"))
+            for layout in ("", "files", "dist")
+            for bin_dir in ("bin", "bin-arm64", "bin-wow64")
+        )
 
     def add_installed_row(self, table, row_index, version_name, version_path):
         checkbox_widget = QWidget()

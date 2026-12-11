@@ -1,6 +1,7 @@
 """Settings dialog for PortProtonQt."""
 
 import os
+import platform
 import re
 import subprocess
 from html import escape
@@ -70,6 +71,7 @@ from portprotonqt.settings_manager import (
     get_available_wine_options,
     get_advanced_settings,
     get_toggle_settings,
+    is_unsupported_lg_wine,
     read_lg_dist_versions_from_var,
 )
 from portprotonqt.theme_manager import ThemeManager
@@ -710,6 +712,10 @@ class ExeSettingsDialog(
         for key in self.blocked_keys:
             self.current_settings[key] = '0'
 
+        if self.game_source != 'native' and platform.machine().lower() in ('aarch64', 'arm64'):
+            self.blocked_keys.add('PW_USE_SUPPLIED_DXVK_VKD3D')
+            self.current_settings['PW_USE_SUPPLIED_DXVK_VKD3D'] = '1'
+
         wine_key = 'PW_DEFAULT_WINE_USE' if self.user_conf else 'PW_WINE_USE'
         current_wine_version = self.current_settings.get(wine_key)
         if current_wine_version in self.lg_dist_aliases:
@@ -717,6 +723,7 @@ class ExeSettingsDialog(
             current_wine_version = self.current_settings[wine_key]
         if (
             current_wine_version
+            and not is_unsupported_lg_wine(current_wine_version)
             and current_wine_version not in self.dist_options
             and self.game_source != "steam"
             and current_wine_version != 'USE_SYSTEM_WINE'
@@ -1019,6 +1026,13 @@ class ExeSettingsDialog(
                 current_raw = current.get(setting['key'], '') if self.user_conf else (
                     current.get(setting['key'], setting['default'])
                 )
+                unsupported_lg = (
+                    setting['key'] in ('PW_WINE_USE', 'PW_DEFAULT_WINE_USE')
+                    and isinstance(current_raw, str)
+                    and is_unsupported_lg_wine(current_raw)
+                )
+                if unsupported_lg:
+                    current_raw = ''
                 if self.user_conf and not current_raw:
                     current_val = _('Default')
                 elif setting['key'] == 'PW_WINE_CPU_TOPOLOGY':
@@ -1040,7 +1054,10 @@ class ExeSettingsDialog(
                     current_val_text = setting['options'][0]
                 if current_val_text and combo.findText(current_val_text) < 0:
                     combo.addItem(current_val_text)
-                combo.setCurrentText(current_val_text)
+                if unsupported_lg and not self.user_conf:
+                    combo.setCurrentIndex(-1)
+                else:
+                    combo.setCurrentText(current_val_text)
 
                 if setting['key'] in ('PW_PREFIX_NAME', 'PW_VULKAN_USE') and self.game_source == "steam":
                     combo.setEnabled(False)
@@ -1500,7 +1517,7 @@ class ExeSettingsDialog(
             combo.addItem(current_text)
         combo.insertSeparator(combo.count())
         combo.addItem(_('Download Wine/Proton...'), 'download_wine')
-        combo.setCurrentText(current_text)
+        combo.setCurrentIndex(combo.findText(current_text) if current_text else -1)
         combo.blockSignals(False)
 
     def _select_checkbox_row(self, widget: QCheckBox) -> bool:

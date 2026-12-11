@@ -96,6 +96,43 @@ def test_wine_entries_match_host_architecture(monkeypatch) -> None:
     ]
 
 
+@pytest.mark.parametrize("has_arm_build", [False, True])
+def test_wine_tabs_hide_incompatible_sources(
+    monkeypatch: pytest.MonkeyPatch, has_arm_build: bool,
+) -> None:
+    from PySide6.QtWidgets import QPushButton
+    from portprotonqt.dialogs import proton_manager as module
+    from portprotonqt.theme_manager import ThemeWrapper, load_theme
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(module, "AutoSizeButton", lambda text, **_kwargs: QPushButton(text))
+    monkeypatch.setattr(module.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(module, "get_cpu_level", lambda: 2)
+    monkeypatch.setattr(ProtonManager, "start_loading_wine_data", lambda self: None)
+    monkeypatch.setattr(ProtonManager, "is_asset_installed", lambda *_args: False)
+    monkeypatch.setattr(
+        ProtonManager, "create_installed_tab",
+        lambda self: self.tab_widget.addTab(QWidget(), "Installed"),
+    )
+    manager = ProtonManager(theme=ThemeWrapper(load_theme("standart")))
+    metadata = {"proton_lg": [{"name": "Proton-LG-x86_64.tar.xz"}]}
+    expected_tabs = ["Installed"]
+    if has_arm_build:
+        metadata["proton_ge"] = [{"name": "GE-Proton-aarch64.tar.xz"}]
+        expected_tabs.insert(0, "PROTON_GE")
+
+    manager.on_wine_data_loaded(metadata)
+    for _ in expected_tabs:
+        app.processEvents()
+    tabs = manager.tab_widget
+    assert manager.content_stack.currentIndex() == 1
+    assert [tabs.tabText(index) for index in range(tabs.count())] == expected_tabs
+
+    manager.refresh_wine_tabs()
+    assert [tabs.tabText(index) for index in range(tabs.count())] == expected_tabs
+    manager.close()
+
+
 def test_dropped_wine_archives_accepts_supported_local_files(tmp_path) -> None:
     wine_archive = tmp_path / "WINE_LG_11-10.tar.xz"
     wine_archive.touch()
@@ -202,13 +239,15 @@ def test_open_wine_folder_creates_and_opens_dist(tmp_path, monkeypatch) -> None:
     assert opened_urls[0].toLocalFile() == str(wine_folder)
 
 
+@pytest.mark.parametrize("layout", ["", "files", "dist"])
+@pytest.mark.parametrize("bin_dir", ["bin", "bin-arm64", "bin-wow64"])
 def test_disabled_steam_proton_scanning_keeps_local_versions(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layout: str, bin_dir: str,
 ) -> None:
     manager = ProtonManager.__new__(ProtonManager)
     manager.portproton_location = str(tmp_path)
     local_wine = tmp_path / "data" / "dist" / "LocalWine"
-    wine_binary = local_wine / "bin" / "wine"
+    wine_binary = local_wine / layout / bin_dir / "wine"
     wine_binary.parent.mkdir(parents=True)
     wine_binary.touch()
     monkeypatch.setattr("portprotonqt.dialogs.proton_manager.ui_config.get_disable_steam_proton_scanning", lambda: True)
