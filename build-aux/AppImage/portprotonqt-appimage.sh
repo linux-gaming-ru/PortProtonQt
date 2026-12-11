@@ -36,12 +36,9 @@ cp /usr/lib/udev/rules.d/60-portprotonqt.rules ./AppDir/etc/udev/rules.d
 mkdir -p ./AppDir/share
 cp -r /usr/share/portproton ./AppDir/share
 
-# QSoundEffect only needs PCM WAV and PulseAudio. Remove the optional native
-# PipeWire path and FFmpeg media backend before quick-sharun scans Qt plugins.
-pacman -Rdd --noconfirm libpipewire qt6-multimedia-ffmpeg
-
 # Deploy dependencies
-# Qt libs have to be passed manually due to the app being a python script
+# Qt libs have to be passed manually due to the app being a python script.
+# QMediaPlayer needs the FFmpeg plugin to play theme boot videos.
 GAMEPAD_LIBRARY=$(find /usr/lib -type f \
 	-path '*/site-packages/portprotonqt/libportprotonqt_gamepad.so' \
 	-print -quit)
@@ -58,6 +55,7 @@ quick-sharun \
 	/usr/lib/libQt6Multimedia.so* \
 	/usr/lib/libQt6Network.so* \
 	/usr/lib/qt6/plugins/imageformats/libqwebp.so \
+	/usr/lib/qt6/plugins/multimedia/libffmpegmediaplugin.so \
 	/usr/lib/7zip/7z*
 
 # quick-sharun removes MIME package XML files during dependency deployment

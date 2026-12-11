@@ -72,6 +72,45 @@ def test_bundled_dxvk_vkd3d_setting_is_locked_on_arm64(
     dialog.populate_table.assert_called_once_with()
 
 
+@pytest.mark.parametrize("user_conf", [False, True])
+def test_bundled_dxvk_locks_vulkan_backend_and_favorite(user_conf: bool) -> None:
+    from PySide6.QtWidgets import QComboBox, QTableWidgetItem
+    from portprotonqt.dialogs.settings_dialog import ExeSettingsDialog
+
+    key = 'PW_VULKAN_USE'
+    bundled = QComboBox() if user_conf else QCheckBox()
+    backend = QComboBox()
+    backend.addItem('Stable', '2')
+    favorites = QTableWidget(1, 2)
+    item = QTableWidgetItem()
+    item.setData(Qt.ItemDataRole.UserRole, key)
+    favorites.setItem(0, 0, item)
+    favorite = QComboBox()
+    favorites.setCellWidget(0, 1, favorite)
+    dialog = MagicMock(game_source='local', favorites_table=favorites, blocked_keys=set())
+    dialog.advanced_widgets = {key: backend}
+    dialog._find_toggle_widget.return_value = bundled
+
+    if isinstance(bundled, QComboBox):
+        bundled.addItem('No', '0')
+        bundled.addItem('Yes', '1')
+        bundled.setCurrentIndex(1)
+    else:
+        bundled.setChecked(True)
+    ExeSettingsDialog._update_vulkan_backend_enabled(dialog)
+    assert not backend.isEnabled()
+    assert not favorite.isEnabled()
+
+    if isinstance(bundled, QComboBox):
+        bundled.setCurrentIndex(0)
+    else:
+        bundled.setChecked(False)
+    ExeSettingsDialog._update_vulkan_backend_enabled(dialog)
+    assert backend.isEnabled()
+    assert favorite.isEnabled()
+    assert backend.currentData() == '2'
+
+
 @pytest.mark.parametrize("machine", ["aarch64", "arm64", "x86_64"])
 def test_wine_options_exclude_lg_on_arm64(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, machine: str,
