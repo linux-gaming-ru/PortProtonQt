@@ -239,6 +239,8 @@ class ExeSettingsDialog(
 
         self.toggle_settings = get_toggle_settings()
         self.toggle_settings.pop('PW_USE_RESHADE', None)
+        if platform.machine().lower() in ('aarch64', 'arm64'):
+            self.toggle_settings.pop('PW_USE_LS_FRAME_GEN', None)
         if self.game_source == "native":
             self.toggle_settings = {key: description for key, description in self.toggle_settings.items() if key in NATIVE_TOGGLE_KEYS}
             self.setWindowTitle(_("Native") + " — " + _("Settings"))
