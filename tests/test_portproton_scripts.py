@@ -721,6 +721,41 @@ prepare_epic_wrapper || exit 2
     assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
 
 
+def test_arm64_downloads_plugins_without_resetting_prefix(tmp_path: Path) -> None:
+    script = r'''
+source "$1"
+PORT_WINE_TMP_PATH="$2"
+PW_PLUGINS_VER=_v20
+PW_PLUGINS_PATH="$2/plugins$PW_PLUGINS_VER"
+check_arm() { return 0; }
+print_info() { :; }
+try_download() {
+    [[ "$1" == */plugins_v20/plugins_v20.tar.xz && "$2" == "$PW_PLUGINS_PATH.tar.xz" ]] || exit 2
+    touch "$2"
+}
+unpack() {
+    [[ -f "$1" && "$2" == "$PORT_WINE_TMP_PATH" ]] || exit 3
+    mkdir -p "$PW_PLUGINS_PATH/d3d_extras/x64" "$PW_PLUGINS_PATH/portable/lib/lib64"
+    touch "$PW_PLUGINS_PATH/d3d_extras/x64/d3dx9_43.dll" \
+          "$PW_PLUGINS_PATH/portable/lib/lib64/libvkbasalt.so"
+}
+try_remove_file() { rm -f -- "$1"; }
+pw_clear_pfx() { exit 4; }
+lsbash() { return 1; }
+fatal() { exit 5; }
+pw_check_and_download_plugins
+[[ -f "$PW_PLUGINS_PATH/d3d_extras/x64/d3dx9_43.dll" ]] || exit 6
+try_download() { exit 7; }
+pw_check_and_download_plugins
+'''
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", "build-aux/share/portproton/scripts/functions_helper", str(tmp_path)],
+        capture_output=True, text=True, check=False,
+        env={"PATH": os.defpath, "HOME": str(tmp_path)},
+    )
+    assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+
+
 def test_reshade_bundle_is_cached_only_after_both_extractions(tmp_path: Path) -> None:
     script = r'''
 source "$1"

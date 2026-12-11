@@ -423,9 +423,9 @@ class ExeSettingsDialog(
         self.main_tab_layout = QVBoxLayout(self.main_tab)
         self.advanced_tab = QWidget()
         self.advanced_tab_layout = QVBoxLayout(self.advanced_tab)
-        self.mangohud_tab = QWidget()
+        self.mangohud_tab = QWidget(self.tab_widget)
         self.mangohud_tab_layout = QVBoxLayout(self.mangohud_tab)
-        self.vkbasalt_tab = QWidget()
+        self.vkbasalt_tab = QWidget(self.tab_widget)
         self.vkbasalt_tab_layout = QVBoxLayout(self.vkbasalt_tab)
         self.reshade_tab = QWidget()
         self.reshade_tab_layout = QVBoxLayout(self.reshade_tab)
@@ -434,8 +434,12 @@ class ExeSettingsDialog(
 
         self.tab_widget.addTab(self.main_tab, _("Main"))
         self.tab_widget.addTab(self.advanced_tab, _("Advanced"))
-        self.tab_widget.addTab(self.mangohud_tab, "MangoHud")
-        self.tab_widget.addTab(self.vkbasalt_tab, "vkBasalt")
+        if platform.machine().lower() in ('aarch64', 'arm64'):
+            self.mangohud_tab.hide()
+            self.vkbasalt_tab.hide()
+        else:
+            self.tab_widget.addTab(self.mangohud_tab, "MangoHud")
+            self.tab_widget.addTab(self.vkbasalt_tab, "vkBasalt")
         self.tab_widget.addTab(self.reshade_tab, "ReShade")
         if self.gamescope_available:
             self.tab_widget.addTab(self.gamescope_tab, "Gamescope")
