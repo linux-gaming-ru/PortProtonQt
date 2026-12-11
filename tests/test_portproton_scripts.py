@@ -721,6 +721,52 @@ prepare_epic_wrapper || exit 2
     assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
 
 
+@mark.parametrize('arch, system_7zip, expected', [
+    ('aarch64', '', 'missing'),
+    ('aarch64', '7zz', '7zz'),
+    ('x86_64', '', 'portable'),
+])
+def test_unpack_selects_compatible_7zip(tmp_path: Path, arch: str, system_7zip: str, expected: str) -> None:
+    portable = tmp_path / 'plugins/portable/lib/p7zip/7z'
+    portable.parent.mkdir(parents=True)
+    portable.write_text('#!/bin/sh\nprintf portable', encoding='utf-8')
+    portable.chmod(0o755)
+    if system_7zip:
+        executable = tmp_path / system_7zip
+        executable.write_text(f'#!/bin/sh\nprintf {system_7zip}', encoding='utf-8')
+        executable.chmod(0o755)
+    script = r'''
+source "$1"
+PATH="$2"
+PW_PLUGINS_PATH="$2/plugins"
+ARCH="$3"
+check_arm() { [[ "$ARCH" == aarch64 ]]; }
+check_gamescope_session() { return 1; }
+print_error() { printf missing; }
+unpack archive.7z "$2" silent
+'''
+    result = subprocess.run(
+        ['bash', '-c', script, 'bash', 'build-aux/share/portproton/scripts/functions_helper', str(tmp_path), arch],
+        capture_output=True, text=True, check=False, env={'PATH': os.defpath, 'HOME': str(tmp_path)},
+    )
+    assert (result.returncode, result.stdout) == (int(expected == 'missing'), expected)
+
+
+def test_arm64_skips_lsfg_plugin(tmp_path: Path) -> None:
+    script = r'''
+source "$1"
+check_arm() { return 0; }
+create_new_dir() { exit 2; }
+try_download() { exit 3; }
+PW_USE_LS_FRAME_GEN=1
+pw_lsfg_vk_check && [[ "$DISABLE_LSFGVK" == 1 ]]
+'''
+    subprocess.run(
+        ['bash', '-c', script, 'bash', 'build-aux/share/portproton/scripts/functions_helper'],
+        check=True, env={'PATH': os.defpath, 'HOME': str(tmp_path)},
+    )
+
+
 def test_arm64_downloads_plugins_without_resetting_prefix(tmp_path: Path) -> None:
     script = r'''
 source "$1"

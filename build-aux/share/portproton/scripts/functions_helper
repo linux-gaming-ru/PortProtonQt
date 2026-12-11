@@ -718,9 +718,15 @@ unpack () {
             *.tar) local command="tar -xhf" ;;
         *.7z|*.zip|*.exe|*.nupkg)
             if [[ -z "$pw_7z" ]] ; then
-                if command -v 7z &>/dev/null
-                then pw_7z="7z"
-                else pw_7z="${PW_PLUGINS_PATH}/portable/lib/p7zip/7z"
+                if command -v 7z &>/dev/null ; then
+                    pw_7z="7z"
+                elif command -v 7zz &>/dev/null ; then
+                    pw_7z="7zz"
+                elif check_arm ; then
+                    print_error "A native 7z or 7zz is required to unpack $1"
+                    return 1
+                else
+                    pw_7z="${PW_PLUGINS_PATH}/portable/lib/p7zip/7z"
                 fi
             fi
             local command="$pw_7z"
@@ -1480,6 +1486,10 @@ pw_mangohud_preview () {
 }
 
 pw_lsfg_vk_check () {
+    if check_arm ; then
+        export DISABLE_LSFGVK="1"
+        return 0
+    fi
     if [[ "${PW_USE_LS_FRAME_GEN}" == "1" ]] ; then
         local lsfg_vk_path="$PW_PLUGINS_PATH/fake_dlss/lsfg-vk-$PW_LSFG_VK_VER"
         create_new_dir "$PW_PLUGINS_PATH/fake_dlss/"
