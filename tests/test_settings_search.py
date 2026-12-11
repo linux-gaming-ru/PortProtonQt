@@ -72,6 +72,34 @@ def test_bundled_dxvk_vkd3d_setting_is_locked_on_arm64(
     dialog.populate_table.assert_called_once_with()
 
 
+@pytest.mark.parametrize("machine", ["aarch64", "arm64", "x86_64"])
+def test_wine_options_exclude_lg_on_arm64(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, machine: str,
+) -> None:
+    from portprotonqt import config, settings_manager, steam_api
+
+    (tmp_path / "var").write_text(
+        'export PW_PROTON_LG_VER="PROTON_LG_10-30"\nexport PW_WINE_LG_VER="WINE_LG_11-10"\n',
+        encoding="utf-8",
+    )
+    dist = tmp_path / "data" / "dist"
+    installed_lg = "Proton-LG-9-1"
+    compatible = "GE-Proton-aarch64"
+    (dist / installed_lg).mkdir(parents=True)
+    (dist / compatible).mkdir()
+    steam_lg = str(tmp_path / "steam" / "WINE_LG_9-1")
+    monkeypatch.setattr(settings_manager.platform, "machine", lambda: machine)
+    monkeypatch.setattr(config, "get_portproton_scripts_path", lambda: str(tmp_path))
+    monkeypatch.setattr(steam_api, "get_steam_proton_versions", lambda: [steam_lg])
+
+    options = settings_manager.get_available_wine_options(str(tmp_path), include_lg_aliases=True)
+
+    expected = {compatible}
+    if machine == "x86_64":
+        expected.update({installed_lg, steam_lg, "PROTON_LG", "WINE_LG", "PROTON_LG_10-30", "WINE_LG_11-10"})
+    assert set(options) == expected
+
+
 def test_reshade_renodx_catalog_keeps_saved_selection() -> None:
     url = "https://example.github.io/renodx/game.addon64"
     combo = CustomComboBox()

@@ -1,4 +1,5 @@
 import os
+import platform
 import shutil
 import subprocess
 from pathlib import Path
@@ -44,6 +45,14 @@ def resolve_lg_wine_alias(wine_version: str, env_vars: dict[str, str]) -> str:
     return wine_version
 
 
+def is_unsupported_lg_wine(version: str) -> bool:
+    """Check whether an LG runner is unavailable on the current architecture."""
+    if platform.machine().lower() not in ('aarch64', 'arm64'):
+        return False
+    name = os.path.basename(version.rstrip(os.sep)).upper().replace('-', '_')
+    return any(name == alias or name.startswith(f'{alias}_') for alias, _ in LG_WINE_ALIASES)
+
+
 def get_available_wine_options(
     portproton_path: str,
     system_wine_label: str = "",
@@ -74,6 +83,7 @@ def get_available_wine_options(
         if version not in options:
             options.append(version)
 
+    options = [version for version in options if not is_unsupported_lg_wine(version)]
     if steam_only:
         options = [
             version for version in options
