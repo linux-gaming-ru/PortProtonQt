@@ -740,6 +740,12 @@ class ExeSettingsDialog(
 
         self.populate_table()
         self.populate_advanced()
+        bundled_dxvk = self._find_toggle_widget('PW_USE_SUPPLIED_DXVK_VKD3D')
+        if isinstance(bundled_dxvk, QCheckBox):
+            bundled_dxvk.toggled.connect(self._update_vulkan_backend_enabled)
+        elif isinstance(bundled_dxvk, QComboBox):
+            bundled_dxvk.currentIndexChanged.connect(self._update_vulkan_backend_enabled)
+        self._update_vulkan_backend_enabled()
         self.populate_mangohud()
         self.populate_vkbasalt()
         self.populate_reshade()
@@ -901,7 +907,7 @@ class ExeSettingsDialog(
             else:
                 value_widget = QCheckBox()
                 value_widget.setStyleSheet(self.theme.CHECKBOX_STYLE)
-                value_widget.setChecked(current_val == '1' and not is_blocked)
+                value_widget.setChecked(current_val == '1')
             value_widget.setEnabled(not is_blocked)
             value_widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             value_widget.installEventFilter(self)
@@ -1374,6 +1380,29 @@ class ExeSettingsDialog(
                 return widget
         return None
 
+    def _update_vulkan_backend_enabled(self) -> None:
+        key = 'PW_VULKAN_USE'
+        backend = self.advanced_widgets.get(key)
+        if backend is None:
+            return
+
+        bundled = self._find_toggle_widget('PW_USE_SUPPLIED_DXVK_VKD3D')
+        if isinstance(bundled, QCheckBox):
+            using_bundled = bundled.isChecked()
+        elif isinstance(bundled, QComboBox):
+            using_bundled = bundled.currentData() == '1'
+        else:
+            using_bundled = self.current_settings.get('PW_USE_SUPPLIED_DXVK_VKD3D') == '1'
+        enabled = not using_bundled and self.game_source != 'steam' and key not in self.blocked_keys
+        backend.setEnabled(enabled)
+        for row in range(self.favorites_table.rowCount()):
+            item = self.favorites_table.item(row, 0)
+            if item and item.data(Qt.ItemDataRole.UserRole) == key:
+                favorite = self.favorites_table.cellWidget(row, 1)
+                if favorite is not None:
+                    favorite.setEnabled(enabled)
+                break
+
     def _sync_checkbox(self, source_widget: QCheckBox | None, checkbox: QCheckBox) -> None:
         if source_widget is not None and source_widget.checkState() != checkbox.checkState():
             source_widget.setCheckState(checkbox.checkState())
@@ -1683,7 +1712,9 @@ class ExeSettingsDialog(
                 new_val = widget.currentText()
                 if self.user_conf and new_val == _('Default'):
                     new_val = ''
-                if key in ('PW_PREFIX_NAME', 'PW_VULKAN_USE') and self.game_source == "steam":
+                if key == 'PW_VULKAN_USE' and not widget.isEnabled():
+                    continue
+                if key == 'PW_PREFIX_NAME' and self.game_source == "steam":
                     continue
                 if key in ('PW_PREFIX_NAME', 'PW_DEFAULT_PREFIX_NAME'):
                     new_val = re.sub(r"[ \t]", "_", new_val.strip()).upper()
