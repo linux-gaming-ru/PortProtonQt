@@ -36,9 +36,11 @@ cp /usr/lib/udev/rules.d/60-portprotonqt.rules ./AppDir/etc/udev/rules.d
 mkdir -p ./AppDir/share
 cp -r /usr/share/portproton ./AppDir/share
 
+# Keep the FFmpeg media backend for the boot video, but omit native PipeWire.
+pacman -Rdd --noconfirm libpipewire
+
 # Deploy dependencies
 # Qt libs have to be passed manually due to the app being a python script.
-# QMediaPlayer needs the FFmpeg plugin to play theme boot videos.
 GAMEPAD_LIBRARY=$(find /usr/lib -type f \
 	-path '*/site-packages/portprotonqt/libportprotonqt_gamepad.so' \
 	-print -quit)
@@ -58,9 +60,10 @@ quick-sharun \
 	/usr/lib/libQt6Core.so* \
 	/usr/lib/libQt6Gui.so* \
 	/usr/lib/libQt6Multimedia.so* \
+	/usr/lib/libQt6MultimediaWidgets.so* \
+	/usr/lib/qt6/plugins/multimedia/libffmpegmediaplugin.so \
 	/usr/lib/libQt6Network.so* \
 	/usr/lib/qt6/plugins/imageformats/libqwebp.so \
-	/usr/lib/qt6/plugins/multimedia/libffmpegmediaplugin.so \
 	/usr/lib/7zip/7z*
 
 # quick-sharun removes MIME package XML files during dependency deployment
@@ -102,7 +105,7 @@ find "$PYTHON_SITE" -type f -name '*.pyi' -delete
 
 for module in "$PYSIDE_DIR"/Qt*.so; do
 	case "${module##*/}" in
-		QtCore.*|QtGui.*|QtMultimedia.*|QtNetwork.*|QtSvg.*|QtWidgets.*) continue ;;
+		QtCore.*|QtGui.*|QtMultimedia.*|QtMultimediaWidgets.*|QtNetwork.*|QtSvg.*|QtWidgets.*) continue ;;
 	esac
 	rm -f "$module"
 done
