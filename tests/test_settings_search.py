@@ -1430,6 +1430,37 @@ def test_settings_autosave_serializes_changes(autosave_dialog) -> None:
     dialog.deleteLater()
 
 
+@pytest.mark.parametrize('autosave_dialog', [True], indirect=True)
+def test_global_settings_close_after_saving_defaults(
+    autosave_dialog: tuple, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from PySide6.QtCore import QProcess
+    from portprotonqt.dialogs import settings_dialog as module
+
+    widget, calls, _ = autosave_dialog
+    dialog = cast(module.ExeSettingsDialog, widget)
+    monkeypatch.setattr(module, '_', lambda text: text)
+    key = 'PW_DEFAULT_WINE_USE'
+    combo = CustomComboBox(dialog)
+    combo.addItems(['Default', 'Wine'])
+    dialog.advanced_widgets = {key: combo}
+    dialog.original_display_values = {key: 'Wine'}
+    close = Mock()
+    monkeypatch.setattr(dialog, 'close', close)
+
+    dialog.reject()
+    assert dialog.close_after_save
+    assert calls == [['cli', '--delete-user-conf', key]]
+    dialog.user_conf_process.finished.emit(0, QProcess.ExitStatus.NormalExit)
+
+    assert not dialog.saving
+    assert len(calls) == 1
+    close.assert_called_once_with()
+    dialog.deleteLater()
+
+
 def test_settings_autosave_ignores_search_and_initial_loading() -> None:
     from portprotonqt.dialogs.settings_dialog import ExeSettingsDialog
 
