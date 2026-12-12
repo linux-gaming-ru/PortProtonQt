@@ -1706,6 +1706,7 @@ class ExeSettingsDialog(
             if new_val != orig_val:
                 changes.append(f"{key}={new_val}")
 
+        display_changes: dict[str, str] = {}
         for key, widget in self.advanced_widgets.items():
             orig_val = self.original_display_values.get(key, '')
             if isinstance(widget, QComboBox):
@@ -1721,13 +1722,12 @@ class ExeSettingsDialog(
                 if key in ('PW_PREFIX_NAME', 'PW_DEFAULT_PREFIX_NAME'):
                     new_val = re.sub(r"[ \t]", "_", new_val.strip()).upper()
 
+                if new_val == orig_val:
+                    continue
+                display_changes[key] = new_val
                 if key in self.value_mapping and 'forward' in self.value_mapping[key]:
                     value_map = self.value_mapping[key]['forward']
-                    has_changed = (new_val != orig_val)
-                    if new_val in value_map:
-                        new_val = value_map[new_val]
-                else:
-                    has_changed = (new_val != orig_val)
+                    new_val = value_map.get(new_val, new_val)
 
                 if key in ('PW_WINE_USE', 'PW_DEFAULT_WINE_USE') and new_val == _('System WINE'):
                     new_val = 'USE_SYSTEM_WINE'
@@ -1735,14 +1735,14 @@ class ExeSettingsDialog(
                 if new_val.lower() == _('disabled').lower():
                     new_val = 'disabled'
 
-                if has_changed:
-                    changes.append(f"{key}={new_val}")
+                changes.append(f"{key}={new_val}")
 
             elif isinstance(widget, QLineEdit):
                 new_val = widget.text().strip()
                 if key == 'PW_RUN_AFTER_EXE':
                     new_val = self._resolve_run_after_exe_path(new_val)
                 if new_val != orig_val:
+                    display_changes[key] = new_val
                     changes.append(f"{key}={new_val}")
             else:
                 continue
@@ -1821,18 +1821,7 @@ class ExeSettingsDialog(
         self.clear_ppdb_button.setEnabled(False)
         self.saved_current_settings = self.current_settings.copy()
         self.saved_values = dict(change.split('=', 1) for change in changes)
-        self.saved_display_values = {
-            key: widget.currentText() if isinstance(widget, QComboBox) else widget.text().strip()
-            for key, widget in self.advanced_widgets.items()
-            if isinstance(widget, (QComboBox, QLineEdit))
-        }
-        for key in ('PW_PREFIX_NAME', 'PW_DEFAULT_PREFIX_NAME'):
-            if key in self.saved_display_values:
-                self.saved_display_values[key] = re.sub(
-                    r"[ \t]", "_", self.saved_display_values[key].strip()
-                ).upper()
-        if 'PW_RUN_AFTER_EXE' in self.saved_values:
-            self.saved_display_values['PW_RUN_AFTER_EXE'] = self.saved_values['PW_RUN_AFTER_EXE']
+        self.saved_display_values = display_changes
         if self.user_conf:
             self.user_conf_changes = changes
             self.close_after_user_conf_changes = True
