@@ -36,9 +36,8 @@ cp /usr/lib/udev/rules.d/60-portprotonqt.rules ./AppDir/etc/udev/rules.d
 mkdir -p ./AppDir/share
 cp -r /usr/share/portproton ./AppDir/share
 
-# QSoundEffect only needs PCM WAV and PulseAudio. Remove the optional native
-# PipeWire path and FFmpeg media backend before quick-sharun scans Qt plugins.
-pacman -Rdd --noconfirm libpipewire qt6-multimedia-ffmpeg
+# Keep the FFmpeg media backend for the boot video, but omit native PipeWire.
+pacman -Rdd --noconfirm libpipewire
 
 # Deploy dependencies
 # Qt libs have to be passed manually due to the app being a python script.
@@ -61,6 +60,8 @@ quick-sharun \
 	/usr/lib/libQt6Core.so* \
 	/usr/lib/libQt6Gui.so* \
 	/usr/lib/libQt6Multimedia.so* \
+	/usr/lib/libQt6MultimediaWidgets.so* \
+	/usr/lib/qt6/plugins/multimedia/libffmpegmediaplugin.so \
 	/usr/lib/libQt6Network.so* \
 	/usr/lib/qt6/plugins/imageformats/libqwebp.so \
 	/usr/lib/7zip/7z*
@@ -104,7 +105,7 @@ find "$PYTHON_SITE" -type f -name '*.pyi' -delete
 
 for module in "$PYSIDE_DIR"/Qt*.so; do
 	case "${module##*/}" in
-		QtCore.*|QtGui.*|QtMultimedia.*|QtNetwork.*|QtSvg.*|QtWidgets.*) continue ;;
+		QtCore.*|QtGui.*|QtMultimedia.*|QtMultimediaWidgets.*|QtNetwork.*|QtSvg.*|QtWidgets.*) continue ;;
 	esac
 	rm -f "$module"
 done
