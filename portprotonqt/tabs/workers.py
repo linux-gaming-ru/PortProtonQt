@@ -27,7 +27,7 @@ class MainWindowWorkersMixin:
             "autoInstallLoadThread": None,
             "autoInstallScriptLoadThread": None,
             "autoInstallCustomDataThread": None,
-            "appimageUpdateWorker": 3000,
+            "appimageUpdateWorker": None,
             "appImageIntegrationWorker": None,
             "gogdlUpdateWorker": None,
             "initialCommandWorker": None,
