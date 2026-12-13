@@ -328,7 +328,7 @@ class AppImageUpdateWorker(QThread):
             return
 
         tool_path = _ensure_appimageupdatetool()
-        if not tool_path:
+        if not tool_path or self.isInterruptionRequested():
             return
 
         if self.action == "update":
@@ -342,8 +342,11 @@ class AppImageUpdateWorker(QThread):
         )
         check_code = self._check_for_update(tool_path, appimage_path, selected_info)
 
-        if check_code is None or check_code.returncode != 1:
+        if self.isInterruptionRequested() or check_code is None or check_code.returncode != 1:
             return
 
+        changelog = self._get_changelog()
+        if self.isInterruptionRequested():
+            return
         logger.info("AppImage update is available")
-        self.update_available.emit(self._get_changelog(), selected_info)
+        self.update_available.emit(changelog, selected_info)

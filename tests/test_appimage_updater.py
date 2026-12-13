@@ -139,9 +139,11 @@ def test_appimage_update_worker_skips_when_disabled(
     appimage_updater.AppImageUpdateWorker().run()
 
 
-def test_appimage_update_worker_runs_update(
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_appimage_update_worker_checks_for_update(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    interrupted: bool,
 ) -> None:
     appimage = tmp_path / "PortProtonQt.AppImage"
     appimage.write_text("", encoding="utf-8")
@@ -173,6 +175,7 @@ def test_appimage_update_worker_runs_update(
 
     available: list[tuple[str, str]] = []
     worker = appimage_updater.AppImageUpdateWorker()
+    monkeypatch.setattr(worker, "isInterruptionRequested", lambda: interrupted and bool(calls))
     worker.update_available.connect(
         lambda changelog, update_info: available.append((changelog, update_info))
     )
@@ -181,7 +184,7 @@ def test_appimage_update_worker_runs_update(
     assert calls == [
         (["/tool", "-j", str(appimage)], appimage_updater.APPIMAGE_UPDATE_CHECK_TIMEOUT),
     ]
-    assert available == [("Repo changelog", "")]
+    assert available == ([] if interrupted else [("Repo changelog", "")])
 
 
 @pytest.mark.parametrize("arch", ["x86_64", "aarch64"])

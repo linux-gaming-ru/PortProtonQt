@@ -317,9 +317,9 @@ def _tile_theme() -> Any:
 
 @mark.parametrize(
     "worker_name",
-    ("egs_library_worker", "gog_library_worker", "gog_metadata_worker", "native_library_worker", "gog_repair_worker", "gog_delete_worker", "store_dlc_worker"),
+    ("egs_library_worker", "gog_library_worker", "gog_metadata_worker", "native_library_worker", "gog_repair_worker", "gog_delete_worker", "store_dlc_worker", "appimageUpdateWorker"),
 )
-def test_shutdown_waits_for_store_library_workers(worker_name: str) -> None:
+def test_shutdown_waits_without_timeout_for_workers(worker_name: str) -> None:
     worker = MagicMock()
     worker.isRunning.side_effect = [True, False]
     input_manager = MagicMock()

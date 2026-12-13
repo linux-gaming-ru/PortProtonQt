@@ -793,6 +793,8 @@ def main():
         appimage_update_progress = None
 
     def show_appimage_update_prompt(changelog: str, update_info: str) -> None:
+        if window.appimageUpdateWorker is None:
+            return
         dialog = AppImageUpdateDialog(window, window.theme, changelog)
         result = dialog.exec()
         if result == AppImageUpdateDialog.UPDATE:
@@ -810,6 +812,10 @@ def main():
             return
         QMessageBox.warning(window, _("Error"), _("Failed to update AppImage."))
 
+    def start_appimage_update_check() -> None:
+        if window.appimageUpdateWorker is not None:
+            window.appimageUpdateWorker.start()
+
     if not is_silent_launch:
         window.appimageUpdateWorker = AppImageUpdateWorker("check")
         window.appimageUpdateWorker.update_available.connect(show_appimage_update_prompt)
@@ -817,7 +823,7 @@ def main():
             lambda: setattr(window, "appimageUpdateWorker", None)
         )
         window.appimageUpdateWorker.finished.connect(window.appimageUpdateWorker.deleteLater)
-        QTimer.singleShot(APPIMAGE_UPDATE_START_DELAY_MS, window.appimageUpdateWorker.start)
+        QTimer.singleShot(APPIMAGE_UPDATE_START_DELAY_MS, window, start_appimage_update_check)
 
     class GOGDLUpdateWorker(QThread):
         """Update gogdl without blocking the UI thread."""
