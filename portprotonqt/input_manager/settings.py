@@ -429,6 +429,7 @@ class SettingsInputMixin(InputMixin):
             getattr(self.settings_dialog, "mangohud_tab", None),
             getattr(self.settings_dialog, "vkbasalt_tab", None),
             getattr(self.settings_dialog, "gamescope_tab", None),
+            getattr(self.settings_dialog, "reshade_tab", None),
         )
 
     def _get_open_settings_combo(self):

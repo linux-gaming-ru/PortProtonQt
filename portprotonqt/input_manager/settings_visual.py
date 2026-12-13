@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QPushButton, QScrollArea, QSlider, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QPushButton, QScrollArea, QSlider, QWidget
 
 from portprotonqt.input_manager.mixin import InputMixin
 
@@ -13,6 +13,21 @@ class SettingsVisualNavigationMixin(InputMixin):
         is_mangohud = current_tab == getattr(self.settings_dialog, "mangohud_tab", None)
         is_vkbasalt = current_tab == getattr(self.settings_dialog, "vkbasalt_tab", None)
         is_gamescope = current_tab == getattr(self.settings_dialog, "gamescope_tab", None)
+        if current_tab is not None and current_tab == getattr(self.settings_dialog, "reshade_tab", None):
+            widgets = [
+                widget for widget in current_tab.findChildren(QWidget)
+                if isinstance(widget, (QComboBox, QLineEdit, QPushButton))
+                and widget.isVisible() and widget.isEnabled()
+                and widget.focusPolicy() != Qt.FocusPolicy.NoFocus
+            ]
+            rows: list[list[QWidget]] = []
+            for widget in self._sort_widgets_by_position(widgets):
+                top = widget.mapTo(current_tab, widget.rect().topLeft()).y()
+                if rows and top < rows[-1][0].mapTo(current_tab, rows[-1][0].rect().center()).y():
+                    rows[-1].append(widget)
+                else:
+                    rows.append([widget])
+            return rows
         if not is_mangohud and not is_vkbasalt and not is_gamescope:
             return []
 
@@ -197,7 +212,7 @@ class SettingsVisualNavigationMixin(InputMixin):
                 return
 
         toggle_boundary_reached = False
-        if self._is_mangohud_fps_widget(focused):
+        if is_mangohud and self._is_mangohud_fps_widget(focused):
             fps_target = self._find_mangohud_fps_vertical_target(
                 focused, direction, sections[section_index]
             )
