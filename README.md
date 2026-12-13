@@ -83,6 +83,7 @@ PortProtonQt uses code and dependencies from the following projects:
 - [gjs-osk](https://github.com/Vishram1123/gjs-osk) — source of the original virtual keyboard layout data and reference for the system keyboard's compact layout and modifier key handling, [GPLv3](https://github.com/Vishram1123/gjs-osk/blob/main/LICENSE) license.
 - [omikuji](https://github.com/omikuji-launcher/omikuji) — inspiration and source material for the procedural detail page backgrounds, [GPLv3](https://github.com/omikuji-launcher/omikuji/blob/master/LICENSE) license.
 - [Bottles](https://github.com/bottlesdevs/Bottles) — source of the compatibility analysis rules, GPL-3.0-only license.
+- [DroidDeck](https://github.com/Droid-Deck/DroidDeck) — source of the [ARM64 FEX preset values](https://github.com/Droid-Deck/DroidDeck/blob/main/app/src/main/java/com/droiddeck/launcher/core/FexPreset.kt), GPLv3 license.
 
 PortProtonQt is licensed under the terms in [LICENSE](LICENSE). See
 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) for third-party licenses.

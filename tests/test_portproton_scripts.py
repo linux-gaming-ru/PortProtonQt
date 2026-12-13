@@ -901,3 +901,53 @@ def test_reshade_font_link_stays_inside_prefix(tmp_path: Path, steam_play: bool)
     assert link.resolve().is_relative_to(prefix)
     source.unlink()
     assert link.read_bytes() == b"test font"
+
+
+@mark.parametrize(("preset", "default", "options"), [
+    ("", "", ""),
+    ("", "STABILITY", "111100"),
+    ("STOCK", "STABILITY", ""),
+    ("UNKNOWN", "", ""),
+    ("STABILITY", "", "111100"),
+    ("COMPATIBILITY", "PERFORMANCE", "111101"),
+    ("INTERMEDIATE", "", "100111"),
+    ("PERFORMANCE", "", "000011"),
+    ("PERFORMANCE_TSO", "", "100011"),
+    ("EXTREME", "", "000011"),
+    ("EXTREME_TSO", "", "100011"),
+    ("EXTREME_GN", "", "000011"),
+    ("DENUVO", "", "000011"),
+])
+def test_fex_preset_environment(tmp_path: Path, preset: str, default: str, options: str) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").resolve()
+    fex = tmp_path / "lib/wine/aarch64-unix/libwow64fex.so"
+    fex.parent.mkdir(parents=True)
+    fex.touch()
+    config = tmp_path / "share/fex-emu/Config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text("{}", encoding="utf-8")
+    keys = ("TSOENABLED VECTORTSOENABLED MEMCPYSETTSOENABLED HALFBARRIERTSOENABLED "
+            "X87REDUCEDPRECISION MULTIBLOCK").split()
+    env = {"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path), "PW_WINE_USE": str(tmp_path),
+           "PW_FEX_PRESET": preset, "PW_DEFAULT_FEX_PRESET": default}
+    cmd = ["bash", "-ec", 'source "$1"; init_wine_ver; env', "bash", str(helper)]
+    expected = {"FEX_APP_CONFIG": str(config), "FEX_APP_CONFIG_LOCATION": str(config.parent)}
+    if options:
+        expected.update(zip((f"FEX_{key}" for key in keys), options, strict=True))
+    if preset in ("EXTREME", "EXTREME_TSO"):
+        expected.update(FEX_SMCCHECKS="none", FEX_DISABLEL2CACHE="1", FEX_DYNAMICL1CACHE="1",
+                        FEX_DYNAMICL1CACHEINCREASECOUNTHEURISTIC="250",
+                        FEX_DYNAMICL1CACHEDECREASECOUNTHEURISTIC="50")
+    elif preset == "EXTREME_GN":
+        expected.update(FEX_SMALLTSCSCALE="1", FEX_VOLATILEMETADATA="1")
+    elif preset == "DENUVO":
+        expected.update(FEX_SMCCHECKS="full", FEX_HIDEHYPERVISORBIT="1")
+
+    for bundled in (True, False):
+        if not bundled:
+            fex.unlink()
+            expected = {}
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True, check=True)
+        entries = (line.partition("=") for line in result.stdout.splitlines())
+        actual = {key: value for key, _, value in entries if key.startswith("FEX_")}
+        assert actual == expected

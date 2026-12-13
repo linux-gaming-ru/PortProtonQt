@@ -109,7 +109,7 @@ def get_portproton_env(exe_path: str | None) -> dict[str, str]:
         else:
             logger.debug(".ppdb file not found: %s", ppdb_file)
 
-    bash_script += 'env | grep -E "^(PW_|DXVK_|VKD3D_|D7VK_)"'
+    bash_script += 'env | grep -E "^(PW_|DXVK_|VKD3D_|D7VK_|FEX_)"'
 
     try:
         result = subprocess.run(

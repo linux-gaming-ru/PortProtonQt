@@ -139,6 +139,25 @@ def test_wine_options_exclude_lg_on_arm64(
     assert set(options) == expected
 
 
+@pytest.mark.parametrize("machine", ["aarch64", "arm64", "x86_64"])
+def test_fex_presets_are_available_on_arm64(monkeypatch: pytest.MonkeyPatch, machine: str) -> None:
+    from portprotonqt import settings_manager
+
+    monkeypatch.setattr(settings_manager.platform, "machine", lambda: machine)
+    options = settings_manager.get_advanced_settings("disabled", logical_core_options=["1"], locale_options=[])
+    preset = next((option for option in options if option["key"] == "PW_FEX_PRESET"), None)
+    if machine == "x86_64":
+        assert preset is None
+        return
+
+    assert preset is not None
+    assert preset["default"] == "STOCK"
+    assert list(preset["_value_map"].values()) == [
+        "STOCK", "STABILITY", "COMPATIBILITY", "INTERMEDIATE", "PERFORMANCE",
+        "PERFORMANCE_TSO", "EXTREME", "EXTREME_TSO", "EXTREME_GN", "DENUVO",
+    ]
+
+
 def test_reshade_renodx_catalog_keeps_saved_selection() -> None:
     url = "https://example.github.io/renodx/game.addon64"
     combo = CustomComboBox()
