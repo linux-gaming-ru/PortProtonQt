@@ -432,6 +432,7 @@ class KeyboardInputMixin(InputMixin):
             "quickLaunchButton",
             "addGameButton",
             "searchEdit",
+            "hiddenCardsButton",
             "refreshButton",
             "deleteMissingExeButton",
             "libraryControlsButton",

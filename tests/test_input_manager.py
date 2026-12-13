@@ -1550,6 +1550,51 @@ def test_settings_tool_gamepad_reaches_action_buttons(tool: str, monkeypatch: Mo
     dialog.close()
 
 
+def test_reshade_gamepad_navigates_visible_enabled_controls() -> None:
+    app = QApplication.instance() or QApplication([])
+    dialog = cast(Any, QDialog())
+    layout = QVBoxLayout(dialog)
+    tab = QWidget()
+    controls = QVBoxLayout(tab)
+    enable = QPushButton("Enable")
+    field = QLineEdit()
+    browse = QPushButton("Browse")
+    api = QComboBox()
+    disabled = QPushButton("Disabled")
+    disabled.setEnabled(False)
+    hidden = QPushButton("Hidden")
+    hidden.hide()
+    row = QHBoxLayout()
+    row.addWidget(field)
+    row.addWidget(browse)
+    controls.addWidget(enable)
+    controls.addWidget(disabled)
+    controls.addWidget(hidden)
+    controls.addLayout(row)
+    controls.addWidget(api)
+    layout.addWidget(tab)
+    dialog.keyboard = None
+    dialog.tab_widget = SimpleNamespace(currentWidget=lambda: tab)
+    dialog.reshade_tab = tab
+    manager = InputManager.__new__(InputManager)
+    manager.settings_dialog = dialog
+    manager.dpad_timer = MagicMock()
+    manager.current_dpad_code = None
+    manager.current_dpad_value = 0
+    dialog.show()
+    enable.setFocus()
+    app.processEvents()
+    try:
+        manager.handle_settings_dpad(PAD_DPAD_Y, 1, 0)
+        assert QApplication.focusWidget() is field
+        manager.handle_settings_dpad(PAD_DPAD_X, 1, 0)
+        assert QApplication.focusWidget() is browse
+        manager.handle_settings_dpad(PAD_DPAD_Y, 1, 0)
+        assert QApplication.focusWidget() is api
+    finally:
+        dialog.close()
+
+
 def test_confirm_in_dialog_uses_its_own_keyboard() -> None:
     app = QApplication.instance() or QApplication([])
     dialog = cast(Any, QDialog())

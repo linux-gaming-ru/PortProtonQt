@@ -572,6 +572,12 @@ class ContextMenuManager:
             menu.setActiveAction(selection_action)
             menu.addSeparator()
 
+        library = self.game_library_manager
+        card_key = (game_card.name, game_card.exec_line)
+        is_hidden = library.is_card_hidden(*card_key)
+        visibility_action = menu.addAction(_("Restore card") if is_hidden else _("Hide card"))
+        visibility_action.triggered.connect(lambda: library.toggle_hidden_card(*card_key))
+
         # For non-Steam games, check if exe exists
         if game_card.game_source == "portproton":
             exec_line = self._get_exec_line(game_card.name, game_card.exec_line)

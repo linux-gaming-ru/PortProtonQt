@@ -1247,6 +1247,7 @@ init_wine_ver () {
     then
         export FEX_APP_CONFIG="${FEX_APP_CONFIG:-${WINEDIR}/share/fex-emu/Config.json}"
         export FEX_APP_CONFIG_LOCATION="${FEX_APP_CONFIG_LOCATION:-${WINEDIR}/share/fex-emu}"
+        pw_apply_fex_preset
     fi
 
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
@@ -1266,6 +1267,33 @@ init_wine_ver () {
         export PROTON_RUNNER
     fi
     return 0
+}
+
+pw_apply_fex_preset () {
+    local tso vector memcpy half x87 multiblock
+    local preset="${PW_FEX_PRESET:-${PW_DEFAULT_FEX_PRESET:-}}"
+    case "$preset" in
+        STABILITY)              read -r tso vector memcpy half x87 multiblock <<< '1 1 1 1 0 0' ;;
+        COMPATIBILITY)          read -r tso vector memcpy half x87 multiblock <<< '1 1 1 1 0 1' ;;
+        INTERMEDIATE)           read -r tso vector memcpy half x87 multiblock <<< '1 0 0 1 1 1' ;;
+        PERFORMANCE_TSO|EXTREME_TSO)
+                                read -r tso vector memcpy half x87 multiblock <<< '1 0 0 0 1 1' ;;
+        PERFORMANCE|EXTREME|EXTREME_GN|DENUVO)
+                                read -r tso vector memcpy half x87 multiblock <<< '0 0 0 0 1 1' ;;
+        *) return 0 ;;
+    esac
+
+    export FEX_TSOENABLED="$tso" FEX_VECTORTSOENABLED="$vector"
+    export FEX_MEMCPYSETTSOENABLED="$memcpy" FEX_HALFBARRIERTSOENABLED="$half"
+    export FEX_X87REDUCEDPRECISION="$x87" FEX_MULTIBLOCK="$multiblock"
+    case "$preset" in
+        EXTREME|EXTREME_TSO)
+            export FEX_SMCCHECKS=none FEX_DISABLEL2CACHE=1 FEX_DYNAMICL1CACHE=1
+            export FEX_DYNAMICL1CACHEINCREASECOUNTHEURISTIC=250 FEX_DYNAMICL1CACHEDECREASECOUNTHEURISTIC=50
+            ;;
+        EXTREME_GN) export FEX_SMALLTSCSCALE=1 FEX_VOLATILEMETADATA=1 ;;
+        DENUVO) export FEX_SMCCHECKS=full FEX_HIDEHYPERVISORBIT=1 ;;
+    esac
 }
 
 pw_init_runtime () {
@@ -4271,7 +4299,7 @@ pw_run () {
     PW_LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}:${WINE_LIBRARY_PATH}"
 
     echo "##### Current variables #####" > "$PW_TMPFS_PATH/var.log"
-    env | grep -E '^(DXVK_|VKD3D_|D7VK_|WINE|PATH|PW_)' \
+    env | grep -E '^(DXVK_|VKD3D_|D7VK_|FEX_|WINE|PATH|PW_)' \
         | grep -vE '^PW_GENERATE_' \
         | tee -a "$PW_TMPFS_PATH/var.log"
 

@@ -129,7 +129,9 @@ class MainWindowLibraryTabMixin(_MainWindowTypingBase):
         game_config.set_only_installed(checked)
         self.searchEdit.clear()
         self._preserve_library_focus_after_load = True
-        display_filter = game_config.get_display_filter()
+        show_hidden = getattr(self, "_show_hidden_cards", False)
+        display_filter = game_config.get_library_filters(show_hidden)[0]
+        checked = checked and not show_hidden
         cached_games = getattr(self, "_loaded_library_cache", {}).get(display_filter)
         if cached_games is None:
             self.games = []
@@ -478,6 +480,14 @@ class MainWindowLibraryTabMixin(_MainWindowTypingBase):
 
         self._add_library_action_buttons(buttons_layout)
         self._add_library_search(buttons_layout)
+        hidden_button = AutoSizeButton(icon=self.theme_manager.get_icon("edit", as_path=True))
+        hidden_button.setStyleSheet(self.theme.LIBRARY_CONTROLS_BUTTON_STYLE)
+        hidden_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        hidden_button.setCheckable(True)
+        hidden_button.clicked.connect(self._toggle_hidden_cards)
+        self._register_gamepad_tooltip(hidden_button, _("Show hidden cards"))
+        self.hiddenCardsButton = hidden_button
+        buttons_layout.addWidget(hidden_button)
         self._add_library_refresh_button(buttons_layout)
         self._add_library_delete_missing_button(buttons_layout)
         self.libraryControlsAnimation = LibraryControlsAnimation(
@@ -491,6 +501,14 @@ class MainWindowLibraryTabMixin(_MainWindowTypingBase):
         self.libraryControlsAnimation.setup_hidden()
         layout.addLayout(buttons_layout)
         return self.container, self.searchEdit
+
+    def _toggle_hidden_cards(self, checked: bool) -> None:
+        self._show_hidden_cards = checked
+        self._register_gamepad_tooltip(
+            self.hiddenCardsButton, _("Show library") if checked else _("Show hidden cards")
+        )
+        self.game_library_manager.filter_games_delayed()
+        self._on_only_installed_changed(game_config.get_only_installed())
 
     def refreshGames(self):
         """Refresh the game grid by reloading all games without restarting the application."""
@@ -532,7 +550,7 @@ class MainWindowLibraryTabMixin(_MainWindowTypingBase):
                 if hasattr(self.game_library_manager, 'gamesListLayout'):
                     self.game_library_manager.gamesListLayout.update()
 
-        display_filter = game_config.get_display_filter()
+        display_filter = game_config.get_library_filters(getattr(self, "_show_hidden_cards", False))[0]
         source_loader = getattr(
             self, f"_load_{display_filter}_games_async", None
         )

@@ -1,3 +1,4 @@
+from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any, Protocol
 from portprotonqt.game_card import AnimatedCard, GameCard
@@ -691,6 +692,7 @@ class GameLibraryManager:
             games_list = self.filtered_games
             if self.layout_mode != "horizontal_top" and not games_list:
                 games_list = self.games
+            games_list = self._filter_card_visibility(games_list)
             favorites = favorites_config.get_games()
             sort_method = game_config.get_sort_method()
 
@@ -712,7 +714,7 @@ class GameLibraryManager:
                         return (fav_order, -game[10] if game[10] else 0, -game[11] if game[11] else 0)
 
                 sorted_games = sorted(games_list, key=partition_sort_key)
-                if self.layout_mode == "horizontal_top":
+                if self.layout_mode == "horizontal_top" and not getattr(self.main_window, "_show_hidden_cards", False):
                     limit = self.theme.horizontalTopGameLimit
                     tile_games = sorted_games[limit:limit + self.theme.fullLibraryTileGameCount]
                     self._full_library_tile_covers = [str(game[2] or "") for game in tile_games]
@@ -830,7 +832,9 @@ class GameLibraryManager:
             self.fullLibraryTile = None
         if self.layout_mode != "horizontal_top" or self.gamesListLayout is None:
             return
-        if len(self.filtered_games) <= self.theme.horizontalTopGameLimit:
+        if getattr(self.main_window, "_show_hidden_cards", False):
+            return
+        if len(self._filter_card_visibility(self.filtered_games)) <= self.theme.horizontalTopGameLimit:
             return
         tile = FullLibraryTile(self.theme)
         tile.setProperty("full_library_tile", True)
@@ -899,15 +903,41 @@ class GameLibraryManager:
                     self.gamesScrollArea.ensureWidgetVisible(card, 50, 50)
                 return
 
+    @staticmethod
+    def _hidden_card_id(name: str, exec_line: str) -> str:
+        return sha256(repr((name, exec_line)).encode("utf-8")).hexdigest()
+
+    def is_card_hidden(self, name: str, exec_line: str) -> bool:
+        """Return whether the shortcut is hidden in the library."""
+        return self._hidden_card_id(name, exec_line) in game_config.get_hidden_cards()
+
+    def toggle_hidden_card(self, name: str, exec_line: str) -> None:
+        """Hide or restore a card without changing its shortcut."""
+        hidden = game_config.get_hidden_cards()
+        hidden.symmetric_difference_update({self._hidden_card_id(name, exec_line)})
+        game_config.set_hidden_cards(hidden)
+        self.filter_games_delayed()
+
+    def _filter_card_visibility(self, games: list[tuple]) -> list[tuple]:
+        hidden = game_config.get_hidden_cards()
+        show_hidden = getattr(self.main_window, "_show_hidden_cards", False)
+        if not hidden:
+            return [] if show_hidden else games
+        return [
+            game for game in games
+            if (self._hidden_card_id(game[0], game[5]) in hidden) == show_hidden
+        ]
+
     def _update_search_results(self, search_text: str = ""):
         """Update the grid with pre-computed search results."""
         if self.gamesListLayout is None or self.gamesListWidget is None:
             return
 
-        visible_keys = {(game[0], game[5]) for game in self.filtered_games}
+        visible_games = self._filter_card_visibility(self.filtered_games)
+        visible_keys = {(game[0], game[5]) for game in visible_games}
         card_order = [key for key in self.game_card_cache if key in visible_keys]
         new_games_map = {
-            (game[0], game[5]): game for game in self.filtered_games
+            (game[0], game[5]): game for game in visible_games
             if (game[0], game[5]) not in self.game_card_cache
         }
         card_order.extend(new_games_map)

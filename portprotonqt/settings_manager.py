@@ -405,6 +405,29 @@ def get_advanced_settings(disabled_text, logical_core_options=None, locale_optio
         'default': disabled_text
     })
 
+    if platform.machine().lower() in ('aarch64', 'arm64'):
+        presets = {
+            _('Stock FEX'): 'STOCK',
+            _('Stability'): 'STABILITY',
+            _('Compatibility'): 'COMPATIBILITY',
+            _('Intermediate'): 'INTERMEDIATE',
+            _('Performance'): 'PERFORMANCE',
+            _('Performance + TSO'): 'PERFORMANCE_TSO',
+            _('Extreme'): 'EXTREME',
+            _('Extreme + TSO'): 'EXTREME_TSO',
+            'Extreme-gn': 'EXTREME_GN',
+            'Denuvo': 'DENUVO',
+        }
+        advanced_settings.append({
+            'key': 'PW_FEX_PRESET',
+            'name': _('FEX preset'),
+            'description': _('Stock FEX uses the settings bundled with Proton. Other presets override FEX settings for this launch.'),
+            'type': 'combo',
+            'options': list(presets),
+            'default': 'STOCK',
+            '_value_map': presets,
+        })
+
     return advanced_settings
 
 # Keys that should be recognized as advanced settings
@@ -423,4 +446,5 @@ ADVANCED_SETTING_KEYS = [
     'PW_MESA_VK_WSI_PRESENT_MODE',
     'PW_CPU_NUMA_NODE_INDEX',
     'PW_SOUND_DRIVER_USE',
+    'PW_FEX_PRESET',
 ]

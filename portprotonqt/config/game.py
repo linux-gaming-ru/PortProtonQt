@@ -1,5 +1,5 @@
 """Game-related configuration settings."""
-from portprotonqt.config.base import BaseConfig
+from portprotonqt.config.base import BaseConfig, configparser
 from portprotonqt.config.validators import validate_bool, validate_string
 
 
@@ -25,6 +25,25 @@ class GameConfig(BaseConfig):
         """Set game display filter."""
         validate_string(filter_value, "display_filter", min_len=1, max_len=50)
         self._save_value("display_filter", filter_value, "str")
+
+    def get_library_filters(self, show_hidden: bool) -> tuple[str, bool]:
+        """Return the source and installation filters for the current library view."""
+        return ("all", False) if show_hidden else (self.get_display_filter(), self.get_only_installed())
+
+    def get_hidden_cards(self) -> set[str]:
+        """Return the persistent identifiers of hidden library cards."""
+        cp = self._read_config()
+        if cp is None:
+            return set()
+        return set(cp.get(self._section, "hidden_cards", fallback="", raw=True).split())
+
+    def set_hidden_cards(self, cards: set[str]) -> None:
+        """Save the persistent identifiers of hidden library cards."""
+        cp = self._read_config() or configparser.ConfigParser()
+        if not cp.has_section(self._section):
+            cp.add_section(self._section)
+        cp.set(self._section, "hidden_cards", " ".join(sorted(cards)))
+        self._save_config(cp)
 
     def get_only_installed(self) -> bool:
         """Get whether only installed games are displayed."""
