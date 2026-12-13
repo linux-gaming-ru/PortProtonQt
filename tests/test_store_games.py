@@ -1127,8 +1127,9 @@ def test_egs_refresh_reopens_current_detail_with_new_description() -> None:
     manager._reopen_current_detail_page.assert_called_once_with()
     window.loadGames.assert_called_once_with(force_load=True)
 
+@mark.parametrize("show_hidden", [False, True])
 def test_egs_library_uses_steam_description_when_epic_has_title_only(
-    monkeypatch: MonkeyPatch,
+    monkeypatch: MonkeyPatch, show_hidden: bool,
 ) -> None:
     game = {"app_id": "WitchIt", "title": "Witch It", "description": "Witch It"}
     api = SimpleNamespace(
@@ -1137,9 +1138,9 @@ def test_egs_library_uses_steam_description_when_epic_has_title_only(
     )
     results = []
     window = cast(MainWindow, SimpleNamespace(
-        egs_api=api, games=[],
+        egs_api=api, games=[], _show_hidden_cards=show_hidden,
     ))
-    monkeypatch.setattr(game_config, "get_only_installed", lambda: False)
+    monkeypatch.setattr(game_config, "get_only_installed", lambda: show_hidden)
     monkeypatch.setattr(
         "portprotonqt.main_window.get_steam_game_info_async",
         lambda _name, _uri, callback: callback({

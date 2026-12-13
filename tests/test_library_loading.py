@@ -54,6 +54,55 @@ def library_scene(
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+@pytest.mark.parametrize("layout_mode", ["grid", "horizontal_top"])
+def test_hidden_cards_stay_out_of_search_and_can_be_restored(
+    library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
+    layout_mode: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("portprotonqt.config.game_config._config_file", tmp_path / "games.ini")
+    from portprotonqt.config import game_config
+    from portprotonqt.config.game import GameConfig
+
+    library, _ = library_scene
+    library.rebuild_library_layout(layout_mode)
+    previously_hidden = {library._hidden_card_id("Other game", str(index)) for index in range(4)}
+    game_config.set_hidden_cards(previously_hidden)
+    games = [("Same name", "", "", "", "", command, "", "", "", "", 0, 0, "native")
+             for command in ("native:///first.desktop", "native:///second.desktop")]
+    window = cast(Any, library.main_window)
+    window._loaded_library_cache = {"all": games}
+    library.set_games(games, focus_first_card=False)
+
+    def visible_commands() -> set[str]:
+        assert library._update_timer is not None and library._incremental_add_timer is not None
+        library._update_timer.stop()
+        library._update_game_grid_immediate()
+        while library._incremental_add_queue:
+            library._process_incremental_add_batch()
+        library._incremental_add_timer.stop()
+        return {card.exec_line for card in library.game_card_cache.values() if card.isVisible()}
+
+    first, second = (game[5] for game in games)
+    assert visible_commands() == {first, second}
+    library.toggle_hidden_card("Same name", first)
+    assert GameConfig(tmp_path / "games.ini").get_hidden_cards() == (
+        previously_hidden | {library._hidden_card_id("Same name", first)}
+    )
+    assert visible_commands() == {second}
+    window.searchEdit.setText("same")
+    library.filter_games_delayed()
+    assert visible_commands() == {second}
+    window._show_hidden_cards = True
+    library.filter_games_delayed()
+    assert visible_commands() == {first}
+    library.toggle_hidden_card("Same name", first)
+    assert visible_commands() == set()
+    window._show_hidden_cards = False
+    library.filter_games_delayed()
+    assert visible_commands() == {first, second}
+    assert library.games == games
+
+
 def test_native_card_uses_linux_source_corner(
     library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
     monkeypatch: pytest.MonkeyPatch,

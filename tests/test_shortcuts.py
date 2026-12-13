@@ -46,7 +46,7 @@ def test_game_card_context_menu_does_not_block_gamepad_polling(monkeypatch) -> N
     manager = ContextMenuManager.__new__(ContextMenuManager)
     manager.parent = parent
     manager.card_selection_mode = False
-    manager.game_library_manager = SimpleNamespace(game_card_cache={})
+    manager.game_library_manager = SimpleNamespace(game_card_cache={}, is_card_hidden=lambda *_: False)
     manager.theme = SimpleNamespace(CONTEXT_MENU_STYLE="")
     monkeypatch.setattr(
         manager,
@@ -1623,7 +1623,9 @@ def test_context_menu_enters_and_cancels_selection_mode(monkeypatch: Any) -> Non
     manager.parent = parent
     manager.theme = SimpleNamespace(CONTEXT_MENU_STYLE="")
     manager.card_selection_mode = False
-    manager.game_library_manager = SimpleNamespace(game_card_cache={"game": card})
+    manager.game_library_manager = SimpleNamespace(
+        game_card_cache={"game": card}, is_card_hidden=lambda *_: False,
+    )
     monkeypatch.setattr(manager, "_get_exec_line", lambda *args: None)
     monkeypatch.setattr(manager, "_get_safe_icon", lambda icon: QIcon())
     menus: list[QMenu] = []
@@ -1681,7 +1683,10 @@ def selection_scene(tmp_path: Path, monkeypatch: Any) -> Any:
         batch_selected=True, game_source="portproton", isVisible=lambda: True,
         update=MagicMock(), setFocus=MagicMock(), mapToGlobal=lambda position: position,
     ) for name in ("First", "Second")]
-    library = SimpleNamespace(game_card_cache=dict(enumerate(cards)), update_game_grid=MagicMock())
+    library = SimpleNamespace(
+        game_card_cache=dict(enumerate(cards)), update_game_grid=MagicMock(),
+        is_card_hidden=MagicMock(return_value=False), toggle_hidden_card=MagicMock(),
+    )
     manager = ContextMenuManager(parent, str(tmp_path), SimpleNamespace(CONTEXT_MENU_STYLE=""), library)
     manager.card_selection_mode = True
     scene = SimpleNamespace(manager=manager, cards=cards, parent=parent, menus=[], steam=set(), root=tmp_path,
@@ -1792,6 +1797,25 @@ def test_batch_desktop_action_only_touches_games_missing_shortcuts(selection_sce
         scene.manager.add_to_desktop.assert_called_once_with("Second", scene.cards[1].exec_line)
     assert not scene.manager._batch_action
     assert not any(card.batch_selected for card in scene.cards)
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_batch_visibility_action_applies_to_selected_cards(selection_scene: Any, hidden: bool) -> None:
+    from portprotonqt.localization import _
+
+    scene = selection_scene
+    library = scene.manager.game_library_manager
+    library.is_card_hidden.return_value = hidden
+    scene.manager.show_context_menu(scene.cards[0], QPoint())
+    text = _("Restore card") if hidden else _("Hide card")
+    action = next(action for action in scene.menus[-1].actions() if action.text() == text)
+    action.trigger()
+    for _index in range(5):
+        QCoreApplication.processEvents()
+    assert [call.args for call in library.toggle_hidden_card.call_args_list] == [
+        (card.name, card.exec_line) for card in scene.cards
+    ]
+    assert not scene.manager.card_selection_mode
 
 
 def test_batch_steam_removal_only_touches_existing_entries(selection_scene: Any) -> None:

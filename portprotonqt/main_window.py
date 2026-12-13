@@ -1011,7 +1011,7 @@ class MainWindow(
     @Slot(list)
     def on_games_loaded(self, games: list[tuple]):
         self._loading_games = False
-        current_filter = (game_config.get_display_filter(), game_config.get_only_installed())
+        current_filter = game_config.get_library_filters(getattr(self, "_show_hidden_cards", False))
         loaded_filter = getattr(self, "_loading_library_filter", current_filter)
         if not loaded_filter[1]:
             display_filter = loaded_filter[0]
@@ -1028,7 +1028,7 @@ class MainWindow(
             self._gamepad_tooltip_map[self.refreshButton] = _("Refresh Grid")
 
         if loaded_filter != current_filter:
-            self._on_only_installed_changed(current_filter[1])
+            self._on_only_installed_changed(game_config.get_only_installed())
             return
         self.games = games
         if self.tray_manager is not None:
@@ -1052,8 +1052,8 @@ class MainWindow(
             self.launch_exe = None
 
         self._loading_games = True
-        display_filter = game_config.get_display_filter()
-        self._loading_library_filter = (display_filter, game_config.get_only_installed())
+        self._loading_library_filter = game_config.get_library_filters(getattr(self, "_show_hidden_cards", False))
+        display_filter = self._loading_library_filter[0]
         favorites = favorites_config.get_games()
         self.pending_games = []
         self.games = []
@@ -1274,7 +1274,7 @@ class MainWindow(
     def _load_gog_games_async(self, callback: Callable[[list[tuple]], None]) -> None:
         api = getattr(self, "gog_api", None) or GOGAPI()
         installed = api.load_installed()
-        only_installed = game_config.get_only_installed()
+        only_installed = not getattr(self, "_show_hidden_cards", False) and game_config.get_only_installed()
         library = [game for game in api.load_library() if game.get("app_id")]
         if self._upgrade_legacy_gog_library(api, library, callback):
             return
@@ -1344,7 +1344,7 @@ class MainWindow(
 
     def _load_egs_games_async(self, callback: Callable[[list[tuple]], None]) -> None:
         library = [game for game in self.egs_api.load_library() if game.get("app_id")]
-        only_installed = game_config.get_only_installed()
+        only_installed = not getattr(self, "_show_hidden_cards", False) and game_config.get_only_installed()
         games = []
         if not library:
             callback(games)
