@@ -1011,6 +1011,10 @@ class MainWindow(
     @Slot(list)
     def on_games_loaded(self, games: list[tuple]):
         self._loading_games = False
+        if getattr(self, "_library_reload_pending", False):
+            self._library_reload_pending = False
+            self.loadGames(force_load=True)
+            return
         current_filter = game_config.get_library_filters(getattr(self, "_show_hidden_cards", False))
         loaded_filter = getattr(self, "_loading_library_filter", current_filter)
         if not loaded_filter[1]:
@@ -1042,6 +1046,8 @@ class MainWindow(
 
     def loadGames(self, force_load: bool = False):
         if self._loading_games:
+            if force_load:
+                self._library_reload_pending = True
             return
 
         # Skip loading library if launching a specific exe
