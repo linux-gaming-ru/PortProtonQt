@@ -934,6 +934,17 @@ def test_stop_store_game_waits_for_launcher_to_exit(monkeypatch: MonkeyPatch) ->
     window.checkProcessTimer.stop.assert_not_called()
     window.resetPlayButton.assert_not_called()
 
+
+def _wait_for_metadata_work() -> None:
+    """Drain queued metadata lookups and deliver their callbacks."""
+    from PySide6.QtWidgets import QApplication
+    from portprotonqt.steam_api import api
+
+    application = QApplication.instance() or QApplication([])
+    assert api._METADATA_LOOKUPS.waitForDone(5000)
+    application.processEvents()
+
+
 def test_load_gog_games_includes_compatibility_metadata(monkeypatch: MonkeyPatch) -> None:
     window = MainWindow.__new__(MainWindow)
     test_window = cast(Any, window)
@@ -964,6 +975,7 @@ def test_load_gog_games_includes_compatibility_metadata(monkeypatch: MonkeyPatch
     results = []
 
     MainWindow._load_gog_games_async(window, results.append)
+    _wait_for_metadata_work()
 
     assert len(results) == 1
     game = results[0][0]
@@ -1025,6 +1037,7 @@ def test_installed_filter_excludes_uninstalled_gog_games(
     results = []
 
     MainWindow._load_gog_games_async(window, results.append)
+    _wait_for_metadata_work()
 
     assert [game[3] for game in results[0]] == ["installed"]
     assert loaded_metadata == ["Installed"]
@@ -1050,6 +1063,7 @@ def test_installed_filter_disabled_includes_uninstalled_gog_games(
     results = []
 
     MainWindow._load_gog_games_async(window, results.append)
+    _wait_for_metadata_work()
 
     assert [game[3] for game in results[0]] == ["uninstalled"]
     assert results[0][0][5] == "gog://install/uninstalled"
@@ -1064,8 +1078,10 @@ def test_installed_filter_disabled_includes_uninstalled_gog_games(
 def test_store_metadata_search_ignores_uri_components(
     monkeypatch: MonkeyPatch, game_name: str, launch_uri: str
 ) -> None:
-    from portprotonqt.steam_api import get_steam_game_info_async
+    from PySide6.QtWidgets import QApplication
+    from portprotonqt.steam_api import get_steam_game_info_async, api
 
+    application = QApplication.instance() or QApplication([])
     searched_candidates = []
     monkeypatch.setattr(
         "portprotonqt.steam_api.api.ui_config.get_economy_mode", lambda: False
@@ -1093,6 +1109,8 @@ def test_store_metadata_search_ignores_uri_components(
     results = []
 
     get_steam_game_info_async(game_name, launch_uri, results.append)
+    assert api._METADATA_LOOKUPS.waitForDone(5000)
+    application.processEvents()
 
     assert searched_candidates == [game_name]
     assert len(results) == 1
@@ -1134,7 +1152,8 @@ def test_egs_library_uses_steam_description_when_epic_has_title_only(
     game = {"app_id": "WitchIt", "title": "Witch It", "description": "Witch It"}
     api = SimpleNamespace(
         load_library=lambda: [game],
-        is_game_installed=lambda _app_id: False,
+        load_installed=MagicMock(return_value={}),
+        get_launch_target=MagicMock(return_value=None),
     )
     results = []
     window = cast(MainWindow, SimpleNamespace(
@@ -1149,8 +1168,11 @@ def test_egs_library_uses_steam_description_when_epic_has_title_only(
     )
 
     MainWindow._load_egs_games_async(window, results.append)
+    _wait_for_metadata_work()
 
     assert results[0][0][1] == "Witch It — игра в прятки по сети."
+    api.load_installed.assert_called_once_with()
+    api.get_launch_target.assert_called_once_with("WitchIt", api.load_installed.return_value)
 
 
 def test_installed_filter_skips_uninstalled_egs_metadata(
@@ -1180,6 +1202,7 @@ def test_installed_filter_skips_uninstalled_egs_metadata(
     MainWindow._load_egs_games_async(
         cast(MainWindow, SimpleNamespace(egs_api=api)), results.append
     )
+    _wait_for_metadata_work()
 
     assert loaded_metadata == ["Installed"]
     assert [game[3] for game in results[0]] == ["installed"]

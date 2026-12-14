@@ -36,19 +36,24 @@ cp /usr/lib/udev/rules.d/60-portprotonqt.rules ./AppDir/etc/udev/rules.d
 mkdir -p ./AppDir/share
 cp -r /usr/share/portproton ./AppDir/share
 
-# Keep the FFmpeg media backend for the boot video, but omit native PipeWire.
+# Use the host's PipeWire installation.
 pacman -Rdd --noconfirm libpipewire
 
 # Deploy dependencies
 # Qt libs have to be passed manually due to the app being a python script.
-GAMEPAD_LIBRARY=$(find /usr/lib -type f \
-	-path '*/site-packages/portprotonqt/libportprotonqt_gamepad.so' \
+COMMON_LIB_DIR=$(find /usr/lib -type d \
+	-path '*/site-packages/portprotonqt' \
 	-print -quit)
-test -n "$GAMEPAD_LIBRARY"
-KEYBOARD_LIBRARY=$(find /usr/lib -type f \
-	-path '*/site-packages/portprotonqt/libportprotonqt_keyboard.so' \
-	-print -quit)
-test -n "$KEYBOARD_LIBRARY"
+test -n "$COMMON_LIB_DIR"
+
+GAMEPAD_LIBRARY="$COMMON_LIB_DIR/libportprotonqt_gamepad.so"
+test -f "$GAMEPAD_LIBRARY"
+
+KEYBOARD_LIBRARY="$COMMON_LIB_DIR/libportprotonqt_keyboard.so"
+test -f "$KEYBOARD_LIBRARY"
+
+MEDIA_LIBRARY="$COMMON_LIB_DIR/libportprotonqt_media.so"
+test -f "$MEDIA_LIBRARY"
 quick-sharun \
 	/usr/bin/portprotonqt* \
 	/usr/bin/bash \
@@ -57,11 +62,9 @@ quick-sharun \
 	/usr/bin/vk_gpu_info \
 	"$GAMEPAD_LIBRARY" \
 	"$KEYBOARD_LIBRARY" \
+	"$MEDIA_LIBRARY" \
 	/usr/lib/libQt6Core.so* \
 	/usr/lib/libQt6Gui.so* \
-	/usr/lib/libQt6Multimedia.so* \
-	/usr/lib/libQt6MultimediaWidgets.so* \
-	/usr/lib/qt6/plugins/multimedia/libffmpegmediaplugin.so \
 	/usr/lib/libQt6Network.so* \
 	/usr/lib/qt6/plugins/imageformats/libqwebp.so \
 	/usr/lib/7zip/7z*
@@ -105,7 +108,7 @@ find "$PYTHON_SITE" -type f -name '*.pyi' -delete
 
 for module in "$PYSIDE_DIR"/Qt*.so; do
 	case "${module##*/}" in
-		QtCore.*|QtGui.*|QtMultimedia.*|QtMultimediaWidgets.*|QtNetwork.*|QtSvg.*|QtWidgets.*) continue ;;
+		QtCore.*|QtGui.*|QtNetwork.*|QtSvg.*|QtWidgets.*) continue ;;
 	esac
 	rm -f "$module"
 done

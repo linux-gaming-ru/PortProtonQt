@@ -3,6 +3,7 @@
 import os
 import shutil
 import struct
+from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO
 
@@ -160,6 +161,18 @@ def _is_portrait_image(path: Path) -> bool:
     return height > width
 
 
+@lru_cache(maxsize=1)
+def _flat_steam_covers(directory: Path, _mtime_ns: int) -> dict[str, list[Path]]:
+    """Index legacy AppID-prefixed filenames once per directory change."""
+    covers: dict[str, list[Path]] = {}
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            appid, separator, _ = entry.name.partition("_")
+            if separator and entry.name.endswith(COVER_IMAGE_EXTENSIONS):
+                covers.setdefault(appid, []).append(Path(entry.path))
+    return covers
+
+
 def get_local_steam_cover(appid: int | str, prefer_exact: bool = True) -> str:
     """Return local Steam library cover path for appid."""
     steam_home = get_steam_home()
@@ -167,12 +180,23 @@ def get_local_steam_cover(appid: int | str, prefer_exact: bool = True) -> str:
         return ""
 
     appid_str = str(appid).strip()
-    if not appid_str:
+    if not appid_str.isdecimal():
         return ""
 
     librarycache = steam_home / "appcache" / "librarycache"
-    if not librarycache.exists():
+    try:
+        flat = _flat_steam_covers(librarycache, librarycache.stat().st_mtime_ns).get(appid_str, [])
+    except OSError as error:
+        logger.debug("Cannot index Steam covers: %s", error)
+        flat = []
+    has_directory = (librarycache / appid_str).is_dir()
+    if not flat and not has_directory:
         return ""
+
+    def candidates(pattern: str) -> list[Path]:
+        if "/" in pattern:
+            return sorted(librarycache.glob(pattern)) if has_directory else []
+        return sorted(path for path in flat if path.match(pattern))
 
     exact_paths = (
         librarycache / appid_str / "library_600x900.jpg",
@@ -194,7 +218,7 @@ def get_local_steam_cover(appid: int | str, prefer_exact: bool = True) -> str:
             f"{appid_str}_library_600x900*.{suffix}",
         )
         for pattern in patterns:
-            for cover_path in sorted(librarycache.glob(pattern)):
+            for cover_path in candidates(pattern):
                 if cover_path.is_file():
                     return str(cover_path)
 
@@ -204,7 +228,7 @@ def get_local_steam_cover(appid: int | str, prefer_exact: bool = True) -> str:
             f"{appid_str}_*.{suffix}",
         )
         for pattern in patterns:
-            for cover_path in sorted(librarycache.glob(pattern)):
+            for cover_path in candidates(pattern):
                 if cover_path.is_file() and _is_portrait_image(cover_path):
                     return str(cover_path)
 
@@ -237,7 +261,7 @@ def get_local_steam_cover(appid: int | str, prefer_exact: bool = True) -> str:
             f"{appid_str}_*.{suffix}",
         )
         for pattern in patterns:
-            for cover_path in sorted(librarycache.glob(pattern)):
+            for cover_path in candidates(pattern):
                 if cover_path.is_file():
                     return str(cover_path)
 

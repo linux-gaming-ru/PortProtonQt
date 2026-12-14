@@ -286,9 +286,9 @@ class MainWindowAutoInstallTabMixin(_MainWindowTypingBase):
                 card.focusChanged.connect(self._on_autoinstall_card_active)
 
                 # Hide badges and favorite button
-                if hasattr(card, 'steamLabel'):
+                if card.steamLabel is not None:
                     card.steamLabel.setVisible(False)
-                if hasattr(card, 'portprotonLabel'):
+                if card.portprotonLabel is not None:
                     card.portprotonLabel.setVisible(False)
                 if hasattr(card, 'protondbLabel'):
                     card.protondbLabel.setVisible(False)

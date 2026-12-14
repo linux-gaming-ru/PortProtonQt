@@ -33,7 +33,10 @@ from PySide6.QtWidgets import (
     QSizePolicy,
 )
 from portprotonqt.image_utils import (
+    ANIMATED_COVER_EXTENSIONS,
     cleanup_animated_cover,
+    image_executor,
+    is_animated_cover,
     load_pixmap_async,
     round_corners,
     set_animated_cover,
@@ -51,7 +54,9 @@ from portprotonqt.theme_manager import ThemeManager
 from portprotonqt.custom_widgets import ClickableLabel
 from portprotonqt.animations import GameCardAnimations
 from portprotonqt.icon_extractor import get_exe_icon_cache_path
+from portprotonqt.logger import get_logger
 
+logger = get_logger(__name__)
 PROTONDB_TIERS = ("platinum", "gold", "silver", "bronze", "borked", "pending")
 
 
@@ -336,6 +341,7 @@ class AnimatedCard(QFrame):
 
 class GameCard(AnimatedCard):
     coverReady = Signal(object)
+    coverAnimationChecked = Signal(str, int, int, bool)
     editShortcutRequested = Signal(str, str, str)
     deleteGameRequested = Signal(str, str)
     addToMenuRequested = Signal(str, str)
@@ -355,6 +361,9 @@ class GameCard(AnimatedCard):
     ):
         super().__init__(parent)
         self.coverReady.connect(self.on_cover_loaded, Qt.ConnectionType.QueuedConnection)
+        self.coverAnimationChecked.connect(
+            self._on_cover_animation_checked, Qt.ConnectionType.QueuedConnection,
+        )
         self.name = name
         self.description = description
         self.cover_path = cover_path
@@ -446,7 +455,7 @@ class GameCard(AnimatedCard):
             self.layout_.setSpacing(self.card_layout_cfg.get("spacing", 5))
         self.layout_.setContentsMargins(self.base_extra_margin // 2, self.base_extra_margin // 2, self.base_extra_margin // 2, self.base_extra_margin // 2)
 
-        self.coverWidget = QWidget()
+        self.coverWidget = QWidget(self)
         if self.list_layout:
             self.coverWidget.setProperty("theme_style_name", "COVER_WIDGET_STYLE")
             self.coverWidget.setStyleSheet(self.theme.COVER_WIDGET_STYLE)
@@ -454,7 +463,7 @@ class GameCard(AnimatedCard):
         coverLayout.setContentsMargins(0, 0, 0, 0)
         coverLayout.setStackingMode(QStackedLayout.StackingMode.StackAll)
 
-        self.coverLabel = QLabel()
+        self.coverLabel = QLabel(self.coverWidget)
         self.coverLabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.coverLabel.setStyleSheet(self.theme.COVER_LABEL_STYLE)
         if self.missing_executable_path or (
@@ -491,49 +500,14 @@ class GameCard(AnimatedCard):
             self.protondbLabel = ClickableLabel("", parent=self.coverWidget)
             self.protondbLabel.setVisible(False)
 
-        steam_icon = self.theme_manager.get_icon("badge_steam", as_path=True)
-        corner_config = self.theme.get_source_corner_config()
-        self.steamLabel = SourceCorner(
-            icon=steam_icon,
-            config=corner_config,
-            parent=self.coverWidget,
-        )
-        self.steamLabel.setVisible(self.steam_visible and not self.vertical_layout)
-
-        gog_icon = self.theme_manager.get_icon("badge_gog", as_path=True)
-        self.gogLabel = SourceCorner(
-            icon=gog_icon,
-            config=corner_config,
-            parent=self.coverWidget,
-        )
-        self.gogLabel.setVisible(self.gog_visible and not self.vertical_layout)
-
-        egs_icon = self.theme_manager.get_icon("badge_egs", as_path=True)
-        self.egsLabel = SourceCorner(
-            icon=egs_icon,
-            config=corner_config,
-            parent=self.coverWidget,
-        )
-        self.egsLabel.setVisible(self.egs_visible and not self.vertical_layout)
-
-        self.nativeLabel = SourceCorner(
-            icon=self.theme_manager.get_icon("badge_native", as_path=True),
-            config=corner_config,
-            parent=self.coverWidget,
-        )
-        self.nativeLabel.setVisible(self.native_visible and not self.vertical_layout)
-
-        portproton_icon = self.theme_manager.get_icon("badge_portproton", as_path=True)
-        self.portprotonLabel = SourceCorner(
-            icon=portproton_icon,
-            config=corner_config,
-            parent=self.coverWidget,
-        )
-        self.portprotonLabel.setVisible(
-            self.portproton_visible and not self.vertical_layout
-        )
+        self.steamLabel = self._create_source_corner("badge_steam") if self.steam_visible else None
+        self.gogLabel = self._create_source_corner("badge_gog") if self.gog_visible else None
+        self.egsLabel = self._create_source_corner("badge_egs") if self.egs_visible else None
+        self.nativeLabel = self._create_source_corner("badge_native") if self.native_visible else None
+        self.portprotonLabel = self._create_source_corner("badge_portproton") if self.portproton_visible else None
 
         if self.ppdb_visible:
+            portproton_icon = self.theme_manager.get_icon("badge_portproton", as_path=True)
             self.ppdbLabel = ClickableLabel(
                 "PPDB",
                 icon=portproton_icon,
@@ -571,7 +545,7 @@ class GameCard(AnimatedCard):
 
         self.layout_.addWidget(self.coverWidget)
 
-        self.nameLabel = QLabel(self._get_display_name())
+        self.nameLabel = QLabel(self._get_display_name(), self)
         if self.list_layout:
             self.nameLabel.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
             self.nameLabel.setContentsMargins(0, 0, 10, 0)
@@ -597,7 +571,7 @@ class GameCard(AnimatedCard):
                 stretches[1:],
                 strict=True,
             ):
-                label = QLabel(text)
+                label = QLabel(self, text=text)
                 label.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 label.setProperty(
                     "theme_style_name", "GAME_CARD_COLUMN_LABEL_STYLE"
@@ -622,6 +596,15 @@ class GameCard(AnimatedCard):
             if layout:
                 layout.invalidate()
             parent.updateGeometry()
+
+    def _create_source_corner(self, icon_name: str) -> SourceCorner:
+        corner = SourceCorner(
+            icon=self.theme_manager.get_icon(icon_name, as_path=True),
+            config=self.theme.get_source_corner_config(),
+            parent=self.coverWidget,
+        )
+        corner.setVisible(not self.vertical_layout)
+        return corner
 
     def refresh_theme(self, theme: Any) -> None:
         """Refresh cached card visuals after a live theme change."""
@@ -672,10 +655,11 @@ class GameCard(AnimatedCard):
             (self.nativeLabel, "badge_native"),
             (self.portprotonLabel, "badge_portproton"),
         ):
-            icon = self.theme_manager.get_icon(
-                icon_name, self.current_theme_name, as_path=True
-            )
-            label.refresh_source_theme(corner_config, icon)
+            if label is not None:
+                icon = self.theme_manager.get_icon(
+                    icon_name, self.current_theme_name, as_path=True
+                )
+                label.refresh_source_theme(corner_config, icon)
         if (
             old_theme.GAME_CARD_ANIMATION != theme.GAME_CARD_ANIMATION
             or old_layout_cfg != self.card_layout_cfg
@@ -746,6 +730,28 @@ class GameCard(AnimatedCard):
             width = self.base_card_width
             layout_config = getattr(self, "card_geometry_cfg", {})
             height = int(self.base_card_width * layout_config.get("cover_aspect_ratio", 1.5))
+        extension = os.path.splitext(cover_path)[1].lower()
+        if cover_path and extension in ANIMATED_COVER_EXTENSIONS:
+            image_executor.submit(self._check_cover_animation, cover_path, width, height)
+            return
+        self._load_static_cover(cover_path, width, height)
+
+    def _check_cover_animation(self, cover_path: str, width: int, height: int) -> None:
+        try:
+            animated = is_animated_cover(cover_path)
+        except Exception:
+            logger.exception("Failed to inspect animated cover %s", cover_path)
+            animated = False
+        self.coverAnimationChecked.emit(cover_path, width, height, animated)
+
+    def _on_cover_animation_checked(
+        self, cover_path: str, width: int, height: int, animated: bool,
+    ) -> None:
+        if animated and self._set_animated_cover(cover_path, width, height):
+            return
+        self._load_static_cover(cover_path, width, height)
+
+    def _load_static_cover(self, cover_path: str, width: int, height: int) -> None:
         if self._set_animated_cover(cover_path, width, height):
             return
         fallback_exe, fallback_icon_path = self._get_exe_icon_fallback()
@@ -909,7 +915,6 @@ class GameCard(AnimatedCard):
                 ribbon.setFixedSize(ribbon_size, ribbon_size)
                 ribbon.move(current_width - ribbon_size, cover_height - ribbon_size)
                 ribbon.setVisible(True)
-                ribbon.raise_()
             except RuntimeError:
                 pass
 
@@ -917,11 +922,9 @@ class GameCard(AnimatedCard):
             self.anticheatLabel.raise_()
             self.ppdbLabel.raise_()
             self.protondbLabel.raise_()
-            self.portprotonLabel.raise_()
-            self.gogLabel.raise_()
-            self.egsLabel.raise_()
-            self.nativeLabel.raise_()
-            self.steamLabel.raise_()
+            for is_visible, ribbon in source_ribbons:
+                if is_visible and ribbon is not None:
+                    ribbon.raise_()
         except RuntimeError:
             pass
 
@@ -1001,8 +1004,8 @@ class GameCard(AnimatedCard):
                         compact_badge,
                         compact_badge_width,
                         badge_width,
-                        self._on_badge_width_changed
                     )
+                    label.setCompactRelayoutCallback(self._on_badge_width_changed)
                     label.setVisible(is_visible and not hidden_badges)
                 except RuntimeError:
                     pass
@@ -1070,11 +1073,15 @@ class GameCard(AnimatedCard):
 
         hidden_badges = self.badge_view_mode == "hidden"
         try:
-            self.steamLabel.setVisible(self.steam_visible)
-            self.gogLabel.setVisible(self.gog_visible)
-            self.egsLabel.setVisible(self.egs_visible)
-            self.nativeLabel.setVisible(self.native_visible)
-            self.portprotonLabel.setVisible(self.portproton_visible)
+            for visible, ribbon in (
+                (self.steam_visible, self.steamLabel),
+                (self.gog_visible, self.gogLabel),
+                (self.egs_visible, self.egsLabel),
+                (self.native_visible, self.nativeLabel),
+                (self.portproton_visible, self.portprotonLabel),
+            ):
+                if ribbon is not None:
+                    ribbon.setVisible(visible)
             self.ppdbLabel.setVisible(self.ppdb_visible and not hidden_badges)
             self.protondbLabel.setVisible(protondb_visible and not hidden_badges)
             self.anticheatLabel.setVisible(anticheat_visible and not hidden_badges)

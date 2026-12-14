@@ -518,6 +518,10 @@ def main():
     silent_game_request = is_silent_launch and not args.log and bool(
         exe_path or gog_launch_uri or egs_launch_uri or native_launch_uri
     )
+    if not launch_path and not silent_game_request:
+        from portprotonqt.steam_api.api import warm_steam_apps_cache
+
+        warm_steam_apps_cache()
     window = MainWindow(app_name=__app_name__, version=version, launch_exe=launch_path, resolution=window_resolution, show_system_tab=args.ppqtos)
     window.silent_launch_mode = silent_game_request
     if silent_game_request:

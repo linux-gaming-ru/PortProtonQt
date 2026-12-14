@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          set -- build-essential ca-certificates cmake pkg-config libvulkan-dev libwayland-dev libx11-dev git curl wget nodejs npm
+          set -- build-essential ca-certificates cmake pkg-config libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev libwayland-dev libx11-dev git curl wget nodejs npm
           apt-get update -o APT::Update::Error-Mode=any && apt-get install -y "$@"
 
       - name: Set up Node.js
@@ -56,6 +56,8 @@ jobs:
           gcc -std=c99 -o build-aux/bin/vk_gpu_info build-aux/src/vk_gpu_info.c -lvulkan
           gcc -shared -fPIC -Wl,-z,defs -o build-aux/lib/libportprotonqt_gamepad.so \
               build-aux/src/gamepad_backend.c $(pkg-config --cflags --libs sdl3)
+          gcc -shared -fPIC -Wl,-z,defs -o build-aux/lib/libportprotonqt_media.so \
+              build-aux/src/media_backend.c $(pkg-config --cflags --libs sdl3 libavformat libavcodec libavutil libswscale libswresample)
           gcc -shared -fPIC -Wl,-z,defs -o build-aux/lib/libportprotonqt_keyboard.so \
               build-aux/src/keyboard_backend.c $(pkg-config --cflags --libs wayland-client x11)
 
@@ -65,6 +67,7 @@ jobs:
           max_glibc=2.36
           for binary in build-aux/bin/vk_gpu_info \
               build-aux/lib/libportprotonqt_gamepad.so \
+              build-aux/lib/libportprotonqt_media.so \
               build-aux/lib/libportprotonqt_keyboard.so; do
             versions=$(readelf --version-info --wide "$binary")
             requirements=$(printf '%s\n' "$versions" | awk '/Name: GLIBC_/ { sub(/^.*Name: GLIBC_/, ""); print $1 }')
@@ -88,6 +91,7 @@ jobs:
           path: |
             build-aux/bin/vk_gpu_info
             build-aux/lib/libportprotonqt_gamepad.so
+            build-aux/lib/libportprotonqt_media.so
             build-aux/lib/libportprotonqt_keyboard.so
           if-no-files-found: error
 
@@ -96,6 +100,7 @@ jobs:
         run: |
           git add -- build-aux/bin/vk_gpu_info \
               build-aux/lib/libportprotonqt_gamepad.so \
+              build-aux/lib/libportprotonqt_media.so \
               build-aux/lib/libportprotonqt_keyboard.so
           if git diff --cached --quiet; then
             echo "Native binaries are unchanged."

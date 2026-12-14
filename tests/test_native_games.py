@@ -482,7 +482,11 @@ def test_native_metadata_skips_pe_protondb_and_uses_cover_search(
     monkeypatch.setattr("portprotonqt.steam_api.cache.get_exiftool_data", pe)
     monkeypatch.setattr(api, "get_protondb_tier_async", protondb)
     results = []
+    application = QApplication.instance() or QApplication([])
     api.get_steam_game_info_async("Game", "native:///Game With Spaces.desktop", results.append)
+    for _attempt in range(2):
+        assert api._METADATA_LOOKUPS.waitForDone(5000)
+        application.processEvents()
     assert len(results) == 1
     assert results[0]["cover"] == "actual-cover.jpg"
     pe.assert_not_called()

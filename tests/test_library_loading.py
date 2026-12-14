@@ -113,6 +113,7 @@ def test_native_card_uses_linux_source_corner(
         "Native", "", "", "", "", "native:///game.desktop", "", "", "", "", 0, 0, "native",
     ))
     assert card.native_visible
+    assert card.nativeLabel is not None
     assert isinstance(card.nativeLabel._icon, str)
     assert Path(card.nativeLabel._icon).name == "badge_native.svg"
     assert Path(card.nativeLabel._icon).is_file()
@@ -239,6 +240,23 @@ def test_horizontal_loading_keeps_card_geometry_stable(
     assert card.height() <= manager.gamesScrollArea.viewport().height()
     manager.rebuild_library_layout("grid")
     assert manager.gamesScrollArea.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+
+
+def test_incremental_add_limits_initial_card_creation_to_one_per_batch(
+    library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
+) -> None:
+    manager, _ = library_scene
+    manager._incremental_batch_size = 1
+    games = [(f"Game {index}", "", "", "", "", str(index), "", "", "", "", 0, 0, "steam")
+             for index in range(4)]
+    keys = [(game[0], game[5]) for game in games]
+
+    manager._start_incremental_add(keys, dict(zip(keys, games, strict=True)), "")
+
+    assert len(manager.game_card_cache) == 1
+    assert len(manager._incremental_add_queue) == 3
+    assert manager._incremental_add_timer is not None
+    manager._incremental_add_timer.stop()
 
 
 @pytest.mark.parametrize("layout_mode", ["horizontal", "horizontal_top"])

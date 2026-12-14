@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication
 
 from portprotonqt.config import ui_config
 from portprotonqt.logger import get_logger
+from portprotonqt.native_media import MediaPlayer
 from portprotonqt.theme_security import is_safe_sound_file
 
 logger = get_logger(__name__)
@@ -15,12 +16,6 @@ SOUND_EVENTS = frozenset({
     "navigate", "click", "back", "toggle", "open", "tab_switch",
     "game_launch", "gamepad_connect", "gamepad_off",
 })
-
-# Force Qt Multimedia FFmpeg backend to use PulseAudio instead of PipeWire.
-# PipeWire thread-loop initialisation deadlocks with the Python GIL:
-#   QSoundEffect() → pw_thread_loop_lock() holds GIL
-#   PipeWire QAudioContext callback → PyGILState_Ensure() waits for GIL
-os.environ.setdefault("QT_AUDIO_BACKEND", "pulseaudio")
 
 
 def _audio_service_available() -> bool:
@@ -46,25 +41,22 @@ class _SoundSlot:
     """A single player slot that pre-loads a sound file."""
 
     def __init__(self) -> None:
-        from PySide6.QtMultimedia import QSoundEffect
-
-        # Audio startup can wait for a native thread that emits Qt messages.
-        self._effect = QSoundEffect()
-        self._effect.setLoopCount(1)
+        self._effect = MediaPlayer()
         self._loaded_event: str | None = None
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.reset)
 
     def play(self, event: str, url: QUrl) -> None:
-        if self._loaded_event == event and self._effect.isPlaying():
+        if self._loaded_event == event and self._effect.is_playing():
             return
         if self._loaded_event != event:
-            self._effect.setSource(url)
+            self.reset()
             self._loaded_event = event
-        self._effect.stop()
-        self._effect.play()
+        self._effect.play(url.toLocalFile())
 
     def reset(self) -> None:
         self._effect.stop()
-        self._effect.setSource(QUrl())
         self._loaded_event = None
 
 
