@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PortProtonQt 0.1.1\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-09 21:19+0500\n"
+"POT-Creation-Date: 2026-12-14 11:06+0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -141,6 +141,12 @@ msgid "Failed to rename file: {error}"
 msgstr ""
 
 msgid "Select multiple"
+msgstr ""
+
+msgid "Restore card"
+msgstr ""
+
+msgid "Hide card"
 msgstr ""
 
 msgid "Delete from PortProton"
@@ -766,6 +772,32 @@ msgstr ""
 msgid "Force the Wine sound driver for this executable."
 msgstr ""
 
+msgid "Stock FEX"
+msgstr ""
+
+msgid "Stability"
+msgstr ""
+
+msgid "Compatibility"
+msgstr ""
+
+msgid "Intermediate"
+msgstr ""
+
+msgid "Performance"
+msgstr ""
+
+msgid "Extreme"
+msgstr ""
+
+msgid "FEX preset"
+msgstr ""
+
+msgid ""
+"Stock FEX uses the settings bundled with Proton. Other presets override "
+"FEX settings for this launch."
+msgstr ""
+
 msgid "just now"
 msgstr ""
 
@@ -805,6 +837,9 @@ msgstr ""
 msgid "Pause Game"
 msgstr ""
 
+msgid "System Keyboard"
+msgstr ""
+
 msgid "Exit"
 msgstr ""
 
@@ -827,6 +862,15 @@ msgid "No recent games"
 msgstr ""
 
 msgid "No favorites"
+msgstr ""
+
+msgid "Space"
+msgstr ""
+
+msgid "Clear"
+msgstr ""
+
+msgid "Hide"
 msgstr ""
 
 msgid "Debug log mode was launched"
@@ -1486,16 +1530,10 @@ msgstr ""
 msgid "HDR setup"
 msgstr ""
 
-msgid "Performance"
-msgstr ""
-
 msgid "Custom"
 msgstr ""
 
 msgid "Save custom"
-msgstr ""
-
-msgid "Clear"
 msgstr ""
 
 msgid "Gamescope switches"
@@ -1986,6 +2024,9 @@ msgstr ""
 msgid "Libraries"
 msgstr ""
 
+msgid "DLLs"
+msgstr ""
+
 msgid "Winetricks not found. Please try again."
 msgstr ""
 
@@ -1996,6 +2037,9 @@ msgid "Installation failed. Check logs."
 msgstr ""
 
 msgid "Components installed successfully."
+msgstr ""
+
+msgid "Terminal Color Scheme"
 msgstr ""
 
 msgid "Launched"
@@ -2057,9 +2101,6 @@ msgid "Fullscreen"
 msgstr ""
 
 msgid "Mouse Emulation"
-msgstr ""
-
-msgid "System Keyboard"
 msgstr ""
 
 msgid "Connect"
@@ -2279,6 +2320,12 @@ msgid "Horizontal endless Cards"
 msgstr ""
 
 msgid "Layout"
+msgstr ""
+
+msgid "Show hidden cards"
+msgstr ""
+
+msgid "Show library"
 msgstr ""
 
 #, python-brace-format
@@ -2535,6 +2582,18 @@ msgid "Shutdown"
 msgstr ""
 
 msgid "Suspend"
+msgstr ""
+
+msgid "NetworkManager Wi-Fi device not found"
+msgstr ""
+
+msgid "Bluetooth adapter not found"
+msgstr ""
+
+msgid "Storage management is not available"
+msgstr ""
+
+msgid "Audio management is not available"
 msgstr ""
 
 msgid "Selected"

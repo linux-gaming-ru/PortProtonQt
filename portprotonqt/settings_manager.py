@@ -412,9 +412,9 @@ def get_advanced_settings(disabled_text, logical_core_options=None, locale_optio
             _('Compatibility'): 'COMPATIBILITY',
             _('Intermediate'): 'INTERMEDIATE',
             _('Performance'): 'PERFORMANCE',
-            _('Performance + TSO'): 'PERFORMANCE_TSO',
+            _('Performance') + ' + TSO': 'PERFORMANCE_TSO',
             _('Extreme'): 'EXTREME',
-            _('Extreme + TSO'): 'EXTREME_TSO',
+            _('Extreme') + ' + TSO': 'EXTREME_TSO',
             'Extreme-gn': 'EXTREME_GN',
             'Denuvo': 'DENUVO',
         }

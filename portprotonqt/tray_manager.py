@@ -137,7 +137,7 @@ class TrayManager:
         self.update_game_actions()
         system_keyboard = getattr(getattr(self, 'main_window', None), 'system_keyboard', None)
         if system_keyboard is not None:
-            keyboard_action = self.tray_menu.addAction('System Keyboard')
+            keyboard_action = self.tray_menu.addAction(_('System Keyboard'))
             keyboard_action.triggered.connect(system_keyboard.toggle)
         if self.minimal_mode:
             return

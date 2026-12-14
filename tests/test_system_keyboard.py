@@ -400,11 +400,11 @@ def test_caps_highlight_and_space_follow_system_state(keyboard_window: SystemKey
     assert keyboard.buttons['q'].text() == 'Й'
     space = keyboard.buttons['Space']
     assert isinstance(space, QPushButton)
-    assert space.text() == 'Space'
+    assert space.text() == system_window._('Space')
     keyboard_window._state_changed({'labels': {str(ecodes.KEY_Q): 'q'}, 'caps': False,
                                     'shift': False, 'modifiers': (), 'layout': 'us'})
     assert not button.isChecked()
-    assert space.text() == 'Space'
+    assert space.text() == system_window._('Space')
 
 
 def test_panel_has_themed_background(keyboard_window: SystemKeyboardWindow) -> None:
@@ -747,7 +747,7 @@ def test_language_state_keeps_space_label_plain(
     assert keyboard_window.keyboard.layout_name == name
     space = keyboard_window.keyboard.buttons['Space']
     assert isinstance(space, QPushButton)
-    assert space.text() == 'Space'
+    assert space.text() == system_window._('Space')
 
 
 def test_x11_name_without_rules_property(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:

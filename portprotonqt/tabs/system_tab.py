@@ -1272,7 +1272,7 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
             self.networkRetryTimer.start()
         elif operation == "load":
             self.networkRetryTimer.stop()
-        self.networkStatusLabel.setText("Error")
+        self.networkStatusLabel.setText(_("Error"))
         self.wirelessEnabledCheckBox.blockSignals(True)
         self.wirelessEnabledCheckBox.setChecked(self.systemWirelessEnabled)
         self.wirelessEnabledCheckBox.blockSignals(False)
@@ -1286,7 +1286,7 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
         self.wirelessEnabledCheckBox.setChecked(self.systemWirelessEnabled)
         self.wirelessEnabledCheckBox.blockSignals(False)
         if not payload.get("available"):
-            self.networkStatusLabel.setText("NetworkManager Wi-Fi device not found")
+            self.networkStatusLabel.setText(_("NetworkManager Wi-Fi device not found"))
             self.networkStatusLabel.setVisible(False)
             self.wirelessControlsWidget.setVisible(False)
             self.networkTable.setVisible(False)
@@ -1500,7 +1500,7 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
         cleaned_error = error_text.strip()
         if cleaned_error:
             logger.warning("Bluetooth operation failed: %s", cleaned_error)
-            self.bluetoothStatusLabel.setText("Error")
+            self.bluetoothStatusLabel.setText(_("Error"))
         else:
             logger.info("Bluetooth operation finished without actionable error text")
         if operation == "load":
@@ -1550,7 +1550,7 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
         self.bluetoothEnabledCheckBox.setChecked(self.systemBluetoothEnabled)
         self.bluetoothEnabledCheckBox.blockSignals(False)
         if not payload.get("available"):
-            self.bluetoothStatusLabel.setText("Bluetooth adapter not found")
+            self.bluetoothStatusLabel.setText(_("Bluetooth adapter not found"))
             self.bluetoothTable.setRowCount(0)
             self.updateSystemBluetoothButtons(None, payload.get("powered", False))
             return
@@ -1667,11 +1667,11 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
     def onStorageOperationFailed(self, _operation: str, error_text: str) -> None:
         self.setStorageBusy(False)
         logger.warning("Storage operation failed: %s", error_text)
-        self.storageStatusLabel.setText("Error")
+        self.storageStatusLabel.setText(_("Error"))
 
     def populateSystemStorageDevices(self, payload: dict) -> None:
         if not payload.get("available"):
-            self.storageStatusLabel.setText("Storage management is not available")
+            self.storageStatusLabel.setText(_("Storage management is not available"))
             self.storageTable.setRowCount(0)
             self.updateSystemStorageButtons(None)
             return
@@ -1802,11 +1802,11 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
     def onAudioOperationFailed(self, _operation: str, error_text: str) -> None:
         self.setAudioBusy(False)
         logger.warning("Audio operation failed: %s", error_text)
-        self.audioStatusLabel.setText("Error")
+        self.audioStatusLabel.setText(_("Error"))
 
     def populateSystemAudioDevices(self, payload: dict) -> None:
         if not payload.get("available"):
-            self.audioStatusLabel.setText(payload.get("status", "Audio management is not available"))
+            self.audioStatusLabel.setText(payload.get("status", _("Audio management is not available")))
             self.audioSinksTable.setRowCount(0)
             self._setAudioVolumeFromSink(None)
             self.updateSystemAudioButtons(None)

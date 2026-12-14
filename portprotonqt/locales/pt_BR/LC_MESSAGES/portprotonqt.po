@@ -154,6 +154,14 @@ msgstr "Falha ao renomear o arquivo: {error}"
 msgid "Select multiple"
 msgstr "Selecionar vários"
 
+#, fuzzy
+msgid "Restore card"
+msgstr "Abrir cartão"
+
+#, fuzzy
+msgid "Hide card"
+msgstr "Abrir cartão"
+
 msgid "Delete from PortProton"
 msgstr "Excluir do PortProton"
 
@@ -850,6 +858,36 @@ msgstr "Driver de som"
 msgid "Force the Wine sound driver for this executable."
 msgstr "Forçar o uso do driver de áudio do Wine para este executável."
 
+msgid "Stock FEX"
+msgstr ""
+
+#, fuzzy
+msgid "Stability"
+msgstr "Estável"
+
+#, fuzzy
+msgid "Compatibility"
+msgstr "Relatório de compatibilidade"
+
+msgid "Intermediate"
+msgstr ""
+
+msgid "Performance"
+msgstr "Desempenho"
+
+#, fuzzy
+msgid "Extreme"
+msgstr "Tema"
+
+#, fuzzy
+msgid "FEX preset"
+msgstr "Predefinições"
+
+msgid ""
+"Stock FEX uses the settings bundled with Proton. Other presets override "
+"FEX settings for this launch."
+msgstr ""
+
 msgid "just now"
 msgstr "agora mesmo"
 
@@ -890,6 +928,9 @@ msgstr "Falha ao iniciar o processo."
 msgid "Pause Game"
 msgstr "Pausar jogo"
 
+msgid "System Keyboard"
+msgstr "Teclado do sistema"
+
 msgid "Exit"
 msgstr "Sair"
 
@@ -913,6 +954,17 @@ msgstr "Nenhum jogo recente"
 
 msgid "No favorites"
 msgstr "Nenhum favorito"
+
+#, fuzzy
+msgid "Space"
+msgstr "Salvo"
+
+msgid "Clear"
+msgstr "Limpar"
+
+#, fuzzy
+msgid "Hide"
+msgstr "Oculto"
 
 msgid "Debug log mode was launched"
 msgstr "O modo de log de depuração foi iniciado"
@@ -1592,17 +1644,11 @@ msgstr "FSR upscaling"
 msgid "HDR setup"
 msgstr "Configuração HDR"
 
-msgid "Performance"
-msgstr "Desempenho"
-
 msgid "Custom"
 msgstr "Personalizado"
 
 msgid "Save custom"
 msgstr "Salvar personalizado"
-
-msgid "Clear"
-msgstr "Limpar"
 
 msgid "Gamescope switches"
 msgstr "Opções do Gamescope"
@@ -2102,6 +2148,9 @@ msgstr "Definir"
 msgid "Libraries"
 msgstr "Bibliotecas"
 
+msgid "DLLs"
+msgstr ""
+
 msgid "Winetricks not found. Please try again."
 msgstr "Winetricks não encontrado. Tente novamente."
 
@@ -2113,6 +2162,9 @@ msgstr "A instalação falhou. Verifique os logs."
 
 msgid "Components installed successfully."
 msgstr "Componentes instalados com sucesso."
+
+msgid "Terminal Color Scheme"
+msgstr ""
 
 msgid "Launched"
 msgstr "Iniciado"
@@ -2175,9 +2227,6 @@ msgstr "Tela Cheia"
 
 msgid "Mouse Emulation"
 msgstr "Emulação de Mouse"
-
-msgid "System Keyboard"
-msgstr "Teclado do sistema"
 
 msgid "Connect"
 msgstr "Conectar"
@@ -2397,6 +2446,14 @@ msgstr "Cartões horizontais infinitos"
 
 msgid "Layout"
 msgstr "Layout"
+
+#, fuzzy
+msgid "Show hidden cards"
+msgstr "Abrir cartão"
+
+#, fuzzy
+msgid "Show library"
+msgstr "Biblioteca"
 
 #, python-brace-format
 msgid ""
@@ -2656,6 +2713,21 @@ msgstr "Desligar"
 
 msgid "Suspend"
 msgstr "Suspender"
+
+msgid "NetworkManager Wi-Fi device not found"
+msgstr ""
+
+#, fuzzy
+msgid "Bluetooth adapter not found"
+msgstr "Código PIN Bluetooth"
+
+#, fuzzy
+msgid "Storage management is not available"
+msgstr "O caminho do executável não está disponível."
+
+#, fuzzy
+msgid "Audio management is not available"
+msgstr "O caminho do executável não está disponível."
 
 msgid "Selected"
 msgstr "Selecionado"

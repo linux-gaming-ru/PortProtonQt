@@ -154,6 +154,12 @@ msgstr "Не удалось переименовать файл: {error}"
 msgid "Select multiple"
 msgstr "Выбрать несколько"
 
+msgid "Restore card"
+msgstr "Восстановить карточку"
+
+msgid "Hide card"
+msgstr "Скрыть карточку"
+
 msgid "Delete from PortProton"
 msgstr "Удалить из PortProton"
 
@@ -847,6 +853,34 @@ msgstr ""
 "Принудительно использовать драйвер звука Wine для этого исполняемого "
 "файла."
 
+msgid "Stock FEX"
+msgstr "Стандартный FEX"
+
+msgid "Stability"
+msgstr "Стабильность"
+
+msgid "Compatibility"
+msgstr "Совместимость"
+
+msgid "Intermediate"
+msgstr "Промежуточный"
+
+msgid "Performance"
+msgstr "Производительность"
+
+msgid "Extreme"
+msgstr "Экстремальный"
+
+msgid "FEX preset"
+msgstr "Профиль FEX"
+
+msgid ""
+"Stock FEX uses the settings bundled with Proton. Other presets override "
+"FEX settings for this launch."
+msgstr ""
+"Профиль «Стандартный FEX» использует настройки из комплекта Proton. "
+"Другие профили заменяют настройки FEX только на время этого запуска."
+
 msgid "just now"
 msgstr "только что"
 
@@ -886,6 +920,9 @@ msgstr "Не удалось запустить процесс."
 msgid "Pause Game"
 msgstr "Приостановить игру"
 
+msgid "System Keyboard"
+msgstr "Системная клавиатура"
+
 msgid "Exit"
 msgstr "Выход"
 
@@ -909,6 +946,15 @@ msgstr "Нет недавних игр"
 
 msgid "No favorites"
 msgstr "Нет избранных"
+
+msgid "Space"
+msgstr "Пробел"
+
+msgid "Clear"
+msgstr "Очистить"
+
+msgid "Hide"
+msgstr "Скрыть"
 
 msgid "Debug log mode was launched"
 msgstr "Запущен режим логирования"
@@ -1588,17 +1634,11 @@ msgstr "FSR масштабирование"
 msgid "HDR setup"
 msgstr "HDR настройки"
 
-msgid "Performance"
-msgstr "Производительность"
-
 msgid "Custom"
 msgstr "Пользовательский"
 
 msgid "Save custom"
 msgstr "Сохранить"
-
-msgid "Clear"
-msgstr "Очистить"
 
 msgid "Gamescope switches"
 msgstr "Настройки Gamescope"
@@ -2090,6 +2130,9 @@ msgstr "Выбор"
 msgid "Libraries"
 msgstr "Библиотеки"
 
+msgid "DLLs"
+msgstr "Библиотеки DLL"
+
 msgid "Winetricks not found. Please try again."
 msgstr "Winetricks не найден. Повторите попытку."
 
@@ -2101,6 +2144,9 @@ msgstr "Установка не удалась. Проверьте журнал�
 
 msgid "Components installed successfully."
 msgstr "Компоненты успешно установлены."
+
+msgid "Terminal Color Scheme"
+msgstr "Цветовая схема терминала"
 
 msgid "Launched"
 msgstr "Запуск"
@@ -2162,9 +2208,6 @@ msgstr "Полный экран"
 
 msgid "Mouse Emulation"
 msgstr "Эмуляция мыши"
-
-msgid "System Keyboard"
-msgstr "Системная клавиатура"
 
 msgid "Connect"
 msgstr "Подключиться"
@@ -2380,6 +2423,12 @@ msgstr "Бесконечные горизонтальные карточки"
 
 msgid "Layout"
 msgstr "Режим отображения"
+
+msgid "Show hidden cards"
+msgstr "Показать скрытые карточки"
+
+msgid "Show library"
+msgstr "Показать библиотеку"
 
 #, python-brace-format
 msgid ""
@@ -2637,6 +2686,18 @@ msgstr "Выключить"
 
 msgid "Suspend"
 msgstr "Перейти в ждущий режим"
+
+msgid "NetworkManager Wi-Fi device not found"
+msgstr "NetworkManager не обнаружил адаптер Wi-Fi"
+
+msgid "Bluetooth adapter not found"
+msgstr "Адаптер Bluetooth не найден"
+
+msgid "Storage management is not available"
+msgstr "Управление накопителями недоступно"
+
+msgid "Audio management is not available"
+msgstr "Управление звуком недоступно"
 
 msgid "Selected"
 msgstr "Выбранный"
