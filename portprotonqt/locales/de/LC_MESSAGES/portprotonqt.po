@@ -154,6 +154,14 @@ msgstr "Datei konnte nicht umbenannt werden: {error}"
 msgid "Select multiple"
 msgstr "Mehrere auswählen"
 
+#, fuzzy
+msgid "Restore card"
+msgstr "Ansicht öffnen"
+
+#, fuzzy
+msgid "Hide card"
+msgstr "Ansicht öffnen"
+
 msgid "Delete from PortProton"
 msgstr "Von PortProton löschen"
 
@@ -848,6 +856,36 @@ msgstr "Audio Treiber"
 msgid "Force the Wine sound driver for this executable."
 msgstr "Erzwinge den Wine-Soundtreiber für diese ausführbare Datei."
 
+msgid "Stock FEX"
+msgstr ""
+
+#, fuzzy
+msgid "Stability"
+msgstr "Stable"
+
+#, fuzzy
+msgid "Compatibility"
+msgstr "Kompatibilitätsbericht"
+
+msgid "Intermediate"
+msgstr ""
+
+msgid "Performance"
+msgstr "Leistung"
+
+#, fuzzy
+msgid "Extreme"
+msgstr "Thema"
+
+#, fuzzy
+msgid "FEX preset"
+msgstr "Voreinstellungen"
+
+msgid ""
+"Stock FEX uses the settings bundled with Proton. Other presets override "
+"FEX settings for this launch."
+msgstr ""
+
 msgid "just now"
 msgstr "Soeben"
 
@@ -887,6 +925,9 @@ msgstr "Der Prozess konnte nicht gestartet werden."
 msgid "Pause Game"
 msgstr "Spiel anhalten"
 
+msgid "System Keyboard"
+msgstr "Systemtastatur"
+
 msgid "Exit"
 msgstr "Exit"
 
@@ -910,6 +951,17 @@ msgstr "Keine aktuellen Spiele"
 
 msgid "No favorites"
 msgstr "Keine Favoriten"
+
+#, fuzzy
+msgid "Space"
+msgstr "Gespeichert"
+
+msgid "Clear"
+msgstr "Zurücksetzen"
+
+#, fuzzy
+msgid "Hide"
+msgstr "Versteckt"
 
 msgid "Debug log mode was launched"
 msgstr "Der Debug-Protokollmodus wurde gestartet"
@@ -1591,17 +1643,11 @@ msgstr "FSR-Upscaling"
 msgid "HDR setup"
 msgstr "HDR-Einstellungen"
 
-msgid "Performance"
-msgstr "Leistung"
-
 msgid "Custom"
 msgstr "Benutzerdefiniert"
 
 msgid "Save custom"
 msgstr "Benutzerdefinierte Einstellungen speichern"
-
-msgid "Clear"
-msgstr "Zurücksetzen"
 
 msgid "Gamescope switches"
 msgstr "Gamescope-Einstellungen"
@@ -2097,6 +2143,9 @@ msgstr "Auswahl"
 msgid "Libraries"
 msgstr "Bibliotheken"
 
+msgid "DLLs"
+msgstr ""
+
 msgid "Winetricks not found. Please try again."
 msgstr "Winetricks wurde nicht gefunden. Bitte versuche es erneut."
 
@@ -2108,6 +2157,9 @@ msgstr "Installation fehlgeschlagen. Protokolle überprüfen."
 
 msgid "Components installed successfully."
 msgstr "Komponenten erfolgreich installiert."
+
+msgid "Terminal Color Scheme"
+msgstr ""
 
 msgid "Launched"
 msgstr "Gestartet"
@@ -2169,9 +2221,6 @@ msgstr "Vollbild"
 
 msgid "Mouse Emulation"
 msgstr "Mausemulation"
-
-msgid "System Keyboard"
-msgstr "Systemtastatur"
 
 msgid "Connect"
 msgstr "Verbinden"
@@ -2391,6 +2440,14 @@ msgstr "Endlose horizontale Karten"
 
 msgid "Layout"
 msgstr "Layout"
+
+#, fuzzy
+msgid "Show hidden cards"
+msgstr "Ansicht öffnen"
+
+#, fuzzy
+msgid "Show library"
+msgstr "Sammlung"
 
 #, python-brace-format
 msgid ""
@@ -2652,6 +2709,21 @@ msgstr "Ausschalten"
 
 msgid "Suspend"
 msgstr "Ruhemodus"
+
+msgid "NetworkManager Wi-Fi device not found"
+msgstr ""
+
+#, fuzzy
+msgid "Bluetooth adapter not found"
+msgstr "Bluetooth-PIN-Code"
+
+#, fuzzy
+msgid "Storage management is not available"
+msgstr "Der Pfad zur ausführbaren Datei ist nicht verfügbar."
+
+#, fuzzy
+msgid "Audio management is not available"
+msgstr "Der Pfad zur ausführbaren Datei ist nicht verfügbar."
 
 msgid "Selected"
 msgstr "Ausgewählt"

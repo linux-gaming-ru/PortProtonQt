@@ -146,6 +146,14 @@ msgstr "重命名文件失败：{error}"
 msgid "Select multiple"
 msgstr "多选"
 
+#, fuzzy
+msgid "Restore card"
+msgstr "打开卡片"
+
+#, fuzzy
+msgid "Hide card"
+msgstr "打开卡片"
+
 msgid "Delete from PortProton"
 msgstr "从 PortProton 中删除"
 
@@ -809,6 +817,36 @@ msgstr "音频驱动程序"
 msgid "Force the Wine sound driver for this executable."
 msgstr "为此可执行文件强制使用 Wine 音频驱动程序。"
 
+msgid "Stock FEX"
+msgstr ""
+
+#, fuzzy
+msgid "Stability"
+msgstr "稳定"
+
+#, fuzzy
+msgid "Compatibility"
+msgstr "兼容性报告"
+
+msgid "Intermediate"
+msgstr ""
+
+msgid "Performance"
+msgstr "性能"
+
+#, fuzzy
+msgid "Extreme"
+msgstr "主题"
+
+#, fuzzy
+msgid "FEX preset"
+msgstr "预设"
+
+msgid ""
+"Stock FEX uses the settings bundled with Proton. Other presets override "
+"FEX settings for this launch."
+msgstr ""
+
 msgid "just now"
 msgstr "刚刚"
 
@@ -850,6 +888,10 @@ msgstr "启动进程失败。"
 msgid "Pause Game"
 msgstr "启动游戏"
 
+#, fuzzy
+msgid "System Keyboard"
+msgstr "捕获键盘"
+
 msgid "Exit"
 msgstr "退出"
 
@@ -875,6 +917,17 @@ msgstr "无最近游戏"
 
 msgid "No favorites"
 msgstr "无收藏"
+
+#, fuzzy
+msgid "Space"
+msgstr "已保存"
+
+msgid "Clear"
+msgstr "清除"
+
+#, fuzzy
+msgid "Hide"
+msgstr "隐藏"
 
 msgid "Debug log mode was launched"
 msgstr "调试日志模式已启动"
@@ -1547,17 +1600,11 @@ msgstr "FSR 升频"
 msgid "HDR setup"
 msgstr "HDR 设置"
 
-msgid "Performance"
-msgstr "性能"
-
 msgid "Custom"
 msgstr "自定义"
 
 msgid "Save custom"
 msgstr "保存自定义"
-
-msgid "Clear"
-msgstr "清除"
 
 msgid "Gamescope switches"
 msgstr "Gamescope 开关"
@@ -2056,6 +2103,9 @@ msgstr "设置"
 msgid "Libraries"
 msgstr "库"
 
+msgid "DLLs"
+msgstr ""
+
 msgid "Winetricks not found. Please try again."
 msgstr "未找到 Winetricks。请重试。"
 
@@ -2067,6 +2117,9 @@ msgstr "安装失败。请检查日志。"
 
 msgid "Components installed successfully."
 msgstr "组件安装成功。"
+
+msgid "Terminal Color Scheme"
+msgstr ""
 
 msgid "Launched"
 msgstr "已启动"
@@ -2129,10 +2182,6 @@ msgstr "全屏"
 
 msgid "Mouse Emulation"
 msgstr "鼠标模拟"
-
-#, fuzzy
-msgid "System Keyboard"
-msgstr "捕获键盘"
 
 msgid "Connect"
 msgstr "连接"
@@ -2371,6 +2420,14 @@ msgstr "水平无限卡片"
 #, fuzzy
 msgid "Layout"
 msgstr "注销"
+
+#, fuzzy
+msgid "Show hidden cards"
+msgstr "打开卡片"
+
+#, fuzzy
+msgid "Show library"
+msgstr "库"
 
 #, python-brace-format
 msgid ""
@@ -2632,6 +2689,21 @@ msgstr "关机"
 
 msgid "Suspend"
 msgstr "暂停"
+
+msgid "NetworkManager Wi-Fi device not found"
+msgstr ""
+
+#, fuzzy
+msgid "Bluetooth adapter not found"
+msgstr "蓝牙 PIN 码"
+
+#, fuzzy
+msgid "Storage management is not available"
+msgstr "可执行文件路径不可用。"
+
+#, fuzzy
+msgid "Audio management is not available"
+msgstr "可执行文件路径不可用。"
 
 msgid "Selected"
 msgstr "已选择"

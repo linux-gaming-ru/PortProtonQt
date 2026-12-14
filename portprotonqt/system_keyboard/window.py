@@ -89,7 +89,7 @@ class SystemKeyboardPanel(VirtualKeyboard):
         return ['us']
 
     def _space_button_text(self) -> str:
-        return 'Space'
+        return _('Space')
 
     def _save_focused_coords(self) -> tuple[int, int] | None:
         current = self.selected_button
@@ -163,7 +163,8 @@ class SystemKeyboardPanel(VirtualKeyboard):
         self._apply_responsive_metrics()
 
     def _add_key(self, key: str, position: tuple[int, int, int, int]) -> None:
-        button = QPushButton('⬆' if key == 'RShift' else key)
+        label = {'RShift': '⬆', 'Space': _('Space'), 'Hide': _('Hide')}.get(key, key)
+        button = QPushButton(label)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         button.setMinimumWidth(self.theme.SYSTEM_KEYBOARD['minimum_key_width'])
@@ -325,7 +326,7 @@ class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
     def __init__(self, layer_shell: bool = False) -> None:
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
-        self.setWindowTitle('PortProtonQt System Keyboard')
+        self.setWindowTitle('PortProtonQt ' + _('System Keyboard'))
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_X11NetWmWindowTypeDock)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)

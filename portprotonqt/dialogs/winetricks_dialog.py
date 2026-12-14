@@ -142,7 +142,7 @@ class WinetricksDialog(DraggableDialog):
         self.dll_container = QStackedWidget()
         self.dll_container.addWidget(dll_preloader_container)
         self.dll_container.addWidget(self.dll_table)
-        self.tab_widget.addTab(self.dll_container, "DLLs")
+        self.tab_widget.addTab(self.dll_container, _("DLLs"))
 
         self.fonts_table = QTableWidget()
         self.fonts_table.setAlternatingRowColors(True)

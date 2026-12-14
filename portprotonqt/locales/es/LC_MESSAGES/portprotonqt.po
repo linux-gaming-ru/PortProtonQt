@@ -155,6 +155,14 @@ msgstr "No se pudo cambiar el nombre del archivo: {error}"
 msgid "Select multiple"
 msgstr "Seleccionar todo"
 
+#, fuzzy
+msgid "Restore card"
+msgstr "Carta abierta"
+
+#, fuzzy
+msgid "Hide card"
+msgstr "Carta abierta"
+
 msgid "Delete from PortProton"
 msgstr "Eliminar de PortProton"
 
@@ -863,6 +871,35 @@ msgstr "Controlador de sonido"
 msgid "Force the Wine sound driver for this executable."
 msgstr "Forzar el uso del controlador de sonido de Wine para este ejecutable."
 
+msgid "Stock FEX"
+msgstr ""
+
+#, fuzzy
+msgid "Stability"
+msgstr "Estable"
+
+#, fuzzy
+msgid "Compatibility"
+msgstr "COMPLETISTA"
+
+msgid "Intermediate"
+msgstr ""
+
+msgid "Performance"
+msgstr ""
+
+#, fuzzy
+msgid "Extreme"
+msgstr "Temas"
+
+msgid "FEX preset"
+msgstr ""
+
+msgid ""
+"Stock FEX uses the settings bundled with Proton. Other presets override "
+"FEX settings for this launch."
+msgstr ""
+
 msgid "just now"
 msgstr "ahora"
 
@@ -902,6 +939,9 @@ msgstr "Error al iniciar el proceso."
 msgid "Pause Game"
 msgstr "Pausar el juego"
 
+msgid "System Keyboard"
+msgstr ""
+
 msgid "Exit"
 msgstr "Salir"
 
@@ -925,6 +965,17 @@ msgstr "Sin juegos recientes"
 
 msgid "No favorites"
 msgstr "Sin favoritos"
+
+#, fuzzy
+msgid "Space"
+msgstr "Registro guardado"
+
+msgid "Clear"
+msgstr ""
+
+#, fuzzy
+msgid "Hide"
+msgstr "Carta abierta"
 
 msgid "Debug log mode was launched"
 msgstr "Se ha iniciado el modo de registro de depuración"
@@ -1600,16 +1651,10 @@ msgstr ""
 msgid "HDR setup"
 msgstr ""
 
-msgid "Performance"
-msgstr ""
-
 msgid "Custom"
 msgstr ""
 
 msgid "Save custom"
-msgstr ""
-
-msgid "Clear"
 msgstr ""
 
 msgid "Gamescope switches"
@@ -2106,6 +2151,9 @@ msgstr ""
 msgid "Libraries"
 msgstr ""
 
+msgid "DLLs"
+msgstr ""
+
 msgid "Winetricks not found. Please try again."
 msgstr ""
 
@@ -2116,6 +2164,9 @@ msgid "Installation failed. Check logs."
 msgstr ""
 
 msgid "Components installed successfully."
+msgstr ""
+
+msgid "Terminal Color Scheme"
 msgstr ""
 
 msgid "Launched"
@@ -2178,9 +2229,6 @@ msgid "Fullscreen"
 msgstr ""
 
 msgid "Mouse Emulation"
-msgstr ""
-
-msgid "System Keyboard"
 msgstr ""
 
 msgid "Connect"
@@ -2407,6 +2455,14 @@ msgstr ""
 
 msgid "Layout"
 msgstr ""
+
+#, fuzzy
+msgid "Show hidden cards"
+msgstr "Carta abierta"
+
+#, fuzzy
+msgid "Show library"
+msgstr "Biblioteca"
 
 #, fuzzy, python-brace-format
 msgid ""
@@ -2665,6 +2721,18 @@ msgid "Shutdown"
 msgstr ""
 
 msgid "Suspend"
+msgstr ""
+
+msgid "NetworkManager Wi-Fi device not found"
+msgstr ""
+
+msgid "Bluetooth adapter not found"
+msgstr ""
+
+msgid "Storage management is not available"
+msgstr ""
+
+msgid "Audio management is not available"
 msgstr ""
 
 msgid "Selected"

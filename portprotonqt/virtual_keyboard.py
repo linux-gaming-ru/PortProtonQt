@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt, Signal, QProcess, QSize, QEvent, QPoint
 from PySide6.QtGui import QPixmap, QIcon
 from portprotonqt.animations import VirtualKeyboardAnimations
 from portprotonqt.keyboard_layouts import keyboard_layouts
+from portprotonqt.localization import _
 from portprotonqt.theme_manager import ThemeManager
 from portprotonqt.config import ui_config
 
@@ -208,13 +209,13 @@ class VirtualKeyboard(QFrame):
 
     def _space_button_text(self) -> str:
         if not self.current_layout:
-            return "Space"
+            return _("Space")
 
-        layout, _, variant = self.current_layout.partition('+')
+        layout, _separator, variant = self.current_layout.partition('+')
         name = LAYOUT_DISPLAY_NAMES.get(layout, layout.upper())
         if variant:
             name = f"{name}/{variant}"
-        return f"Space · {name}"
+        return f"{_('Space')} · {name}"
 
     def set_gamepad_icon(self, button, icon_type, gtype=''):
         """Set gamepad icon on button based on type"""
@@ -336,7 +337,7 @@ class VirtualKeyboard(QFrame):
         self.set_gamepad_icon(lang, 'left', gtype)
         self.keyboard_layout.addWidget(lang, 4, 0, 1, 1)
 
-        clear = QPushButton('Clear')
+        clear = QPushButton(_('Clear'))
         clear.setFixedSize(fixed_w * 2 + self.spacing, fixed_h)
         clear.clicked.connect(self.on_clear_click)
         self.keyboard_layout.addWidget(clear, 4, 10, 1, 2)
@@ -361,7 +362,7 @@ class VirtualKeyboard(QFrame):
         right.clicked.connect(self.right_key)
         self.keyboard_layout.addWidget(right, 4, 9, 1, 1)
 
-        hide_button = QPushButton('Hide')
+        hide_button = QPushButton(_('Hide'))
         hide_button.setFixedSize(fixed_w * 2 + self.spacing, fixed_h)
         hide_button.clicked.connect(self.hide)
         # Add gamepad icon for Hide (B/Circle)

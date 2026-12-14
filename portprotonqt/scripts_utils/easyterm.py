@@ -31,6 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QMainWindow, QMenu, QPlainTextEdit
 
 from portprotonqt.input_manager.constants import SDL_GAMEPAD_BUTTON_SOUTH
+from portprotonqt.localization import _
 from portprotonqt.logger import get_logger
 from portprotonqt.native_gamepad import GamepadBackendError, SDLGamepad, find_gamepad
 from portprotonqt.theme_manager import ThemeManager
@@ -1477,7 +1478,7 @@ class TerminalWidget(QPlainTextEdit):
                 menu.setStyleSheet(style)
         self._add_menu_action(
             menu,
-            "Copy",
+            _("Copy"),
             QKeySequence.StandardKey.Copy,
             "copy",
             self.copy,
@@ -1485,7 +1486,7 @@ class TerminalWidget(QPlainTextEdit):
         )
         self._add_menu_action(
             menu,
-            "Paste",
+            _("Paste"),
             QKeySequence.StandardKey.Paste,
             "paste",
             self._paste_from_clipboard,
@@ -1493,7 +1494,7 @@ class TerminalWidget(QPlainTextEdit):
         )
         self._add_menu_action(
             menu,
-            "Select All",
+            _("Select All"),
             QKeySequence.StandardKey.SelectAll,
             "select_all",
             self.selectAll,
@@ -1504,7 +1505,7 @@ class TerminalWidget(QPlainTextEdit):
         icon = self.theme_manager.get_icon("theme")
         if not isinstance(icon, QIcon):
             icon = QIcon()
-        scheme_menu = menu.addMenu(icon, "Terminal Color Scheme")
+        scheme_menu = menu.addMenu(icon, _("Terminal Color Scheme"))
         self._populate_scheme_menu(scheme_menu)
 
         menu.exec(event.globalPos())
