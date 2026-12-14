@@ -933,7 +933,7 @@ def test_fex_preset_environment(tmp_path: Path, preset: str, default: str, optio
     cmd = ["bash", "-ec", 'source "$1"; init_wine_ver; env', "bash", str(helper)]
     expected = {"FEX_APP_CONFIG": str(config), "FEX_APP_CONFIG_LOCATION": str(config.parent)}
     if options:
-        expected.update(zip((f"FEX_{key}" for key in keys), options, strict=True))
+        expected = dict(zip((f"FEX_{key}" for key in keys), options, strict=True))
     if preset in ("EXTREME", "EXTREME_TSO"):
         expected.update(FEX_SMCCHECKS="none", FEX_DISABLEL2CACHE="1", FEX_DYNAMICL1CACHE="1",
                         FEX_DYNAMICL1CACHEINCREASECOUNTHEURISTIC="250",
@@ -943,8 +943,18 @@ def test_fex_preset_environment(tmp_path: Path, preset: str, default: str, optio
     elif preset == "DENUVO":
         expected.update(FEX_SMCCHECKS="full", FEX_HIDEHYPERVISORBIT="1")
 
-    for bundled in (True, False):
-        if not bundled:
+    for scenario in ("bundled", "inherited", "no_config", "no_fex"):
+        if scenario == "inherited":
+            env.update(FEX_APP_CONFIG=str(tmp_path / "custom.json"), FEX_APP_CONFIG_LOCATION=str(tmp_path))
+            if not options:
+                expected = {key: value for key, value in env.items() if key.startswith("FEX_")}
+        elif scenario == "no_config":
+            config.unlink()
+            del env["FEX_APP_CONFIG"], env["FEX_APP_CONFIG_LOCATION"]
+            if not options:
+                expected = {}
+        elif scenario == "no_fex":
+            config.touch()
             fex.unlink()
             expected = {}
         result = subprocess.run(cmd, env=env, capture_output=True, text=True, check=True)

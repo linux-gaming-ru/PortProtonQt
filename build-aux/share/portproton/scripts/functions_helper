@@ -1242,11 +1242,7 @@ init_wine_ver () {
     if  [[ -d "${WINEDIR}"/share/espeak-ng-data ]] ; then
         export ESPEAK_DATA_PATH="${WINEDIR}"/share/
     fi
-    if [[ -f "${WINEDIR}/share/fex-emu/Config.json" ]] \
-    && [[ -f "${WINEDIR}/lib/wine/aarch64-unix/libwow64fex.so" ]]
-    then
-        export FEX_APP_CONFIG="${FEX_APP_CONFIG:-${WINEDIR}/share/fex-emu/Config.json}"
-        export FEX_APP_CONFIG_LOCATION="${FEX_APP_CONFIG_LOCATION:-${WINEDIR}/share/fex-emu}"
+    if [[ -f "${WINEDIR}/lib/wine/aarch64-unix/libwow64fex.so" ]] ; then
         pw_apply_fex_preset
     fi
 
@@ -1280,9 +1276,16 @@ pw_apply_fex_preset () {
                                 read -r tso vector memcpy half x87 multiblock <<< '1 0 0 0 1 1' ;;
         PERFORMANCE|EXTREME|EXTREME_GN|DENUVO)
                                 read -r tso vector memcpy half x87 multiblock <<< '0 0 0 0 1 1' ;;
-        *) return 0 ;;
+        *)
+            if [[ -f "${WINEDIR}/share/fex-emu/Config.json" ]] ; then
+                export FEX_APP_CONFIG="${FEX_APP_CONFIG:-${WINEDIR}/share/fex-emu/Config.json}"
+                export FEX_APP_CONFIG_LOCATION="${FEX_APP_CONFIG_LOCATION:-${WINEDIR}/share/fex-emu}"
+            fi
+            return 0
+            ;;
     esac
 
+    unset FEX_APP_CONFIG FEX_APP_CONFIG_LOCATION
     export FEX_TSOENABLED="$tso" FEX_VECTORTSOENABLED="$vector"
     export FEX_MEMCPYSETTSOENABLED="$memcpy" FEX_HALFBARRIERTSOENABLED="$half"
     export FEX_X87REDUCEDPRECISION="$x87" FEX_MULTIBLOCK="$multiblock"
