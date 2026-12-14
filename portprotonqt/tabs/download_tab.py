@@ -54,6 +54,17 @@ GOG_CONTENT_GENERATION = 2
 STORE_DLC_CACHE_TTL_SECONDS = 300
 
 
+def _update_store_speeds(previous: str, output: str, speeds: dict[str, float]) -> None:
+    if not previous:
+        speeds.clear()
+    # Include split reports, but only count samples completed by this read.
+    for match in re.finditer(r"(Download|Disk)\s+-\s+(\d+(?:\.\d+)?)\s+MiB", previous + output):
+        if match.end() <= len(previous):
+            continue
+        metric, value = match.groups()
+        speeds[metric] = float(value)
+
+
 def _format_download_size(size_mib: float) -> str:
     if size_mib >= MIB_PER_GIB:
         return f"{size_mib / MIB_PER_GIB:.2f} GiB"
@@ -401,6 +412,7 @@ class MainWindowDownloadTabMixin(_MainWindowTypingBase):
         self.gog_download_output = ""
         self.egs_download_output = ""
         self.egs_download_total = 0.0
+        self.store_speeds: dict[str, float] = {}
         self.gog_support_workers = []
         self.downloadTableHeadings = {}
         page = QWidget()
@@ -1401,35 +1413,30 @@ class MainWindowDownloadTabMixin(_MainWindowTypingBase):
         output = bytes(
             self.gog_process.readAllStandardOutput().data()
         ).decode(errors="replace")
+        _update_store_speeds(self.gog_download_output, output, self.store_speeds)
         self.gog_download_output = (self.gog_download_output + output)[-4096:]
         percentages = re.findall(
             r"Progress:\s+(\d{1,3}(?:\.\d+)?)", self.gog_download_output
         )
         if percentages:
             self.downloadOverallProgress.setValue(int(float(percentages[-1])))
-        download_speeds = re.findall(
-            r"Download\t-\s+(\S+)\s+MiB", self.gog_download_output
-        )
-        disk_speeds = re.findall(
-            r"Disk\t-\s+(\S+)\s+MiB", self.gog_download_output
-        )
         downloaded = re.findall(
             r"Downloaded:\s+([\d.]+\s+MiB)", self.gog_download_output
         )
         eta = re.findall(r"ETA:\s+(\d{2}:\d{2}:\d{2})", self.gog_download_output)
-        if download_speeds:
+        if "Download" in self.store_speeds:
             self.downloadSpeedLabel.setText(
-                _("Download: {0} MiB/s").format(download_speeds[-1])
+                _("Download: {0} MiB/s").format(f"{self.store_speeds['Download']:.2f}")
             )
-        if disk_speeds:
+        if "Disk" in self.store_speeds:
             self.diskSpeedLabel.setText(
-                _("Disk: {0} MiB/s").format(disk_speeds[-1])
+                _("Disk: {0} MiB/s").format(f"{self.store_speeds['Disk']:.2f}")
             )
         details = []
         if downloaded:
             details.append(downloaded[-1])
-        if download_speeds:
-            details.append(f"{download_speeds[-1]} MiB/s")
+        if "Download" in self.store_speeds:
+            details.append(f"{self.store_speeds['Download']:.2f} MiB/s")
         if eta:
             details.append(_("ETA: {0}").format(eta[-1]))
         if details:
@@ -1441,6 +1448,7 @@ class MainWindowDownloadTabMixin(_MainWindowTypingBase):
         output = bytes(
             self.egs_process.readAllStandardOutput().data()
         ).decode(errors="replace")
+        _update_store_speeds(self.egs_download_output, output, self.store_speeds)
         self.egs_download_output = (self.egs_download_output + output)[-4096:]
         total = re.findall(r"Download size:\s+([\d.]+)\s+MiB", output)
         if total:
@@ -1463,20 +1471,14 @@ class MainWindowDownloadTabMixin(_MainWindowTypingBase):
         if downloaded and self.egs_download_total > 0:
             progress = float(downloaded[-1]) / self.egs_download_total * 100
             self.downloadOverallProgress.setValue(min(100, int(progress)))
-        download_speeds = re.findall(
-            r"Download\t-\s+(\S+)\s+MiB", self.egs_download_output
-        )
-        disk_speeds = re.findall(
-            r"Disk\t-\s+(\S+)\s+MiB", self.egs_download_output
-        )
         eta = re.findall(r"ETA:\s+(\d{2}:\d{2}:\d{2})", self.egs_download_output)
-        if download_speeds:
+        if "Download" in self.store_speeds:
             self.downloadSpeedLabel.setText(
-                _("Download: {0} MiB/s").format(download_speeds[-1])
+                _("Download: {0} MiB/s").format(f"{self.store_speeds['Download']:.2f}")
             )
-        if disk_speeds:
+        if "Disk" in self.store_speeds:
             self.diskSpeedLabel.setText(
-                _("Disk: {0} MiB/s").format(disk_speeds[-1])
+                _("Disk: {0} MiB/s").format(f"{self.store_speeds['Disk']:.2f}")
             )
         details = []
         if downloaded and self.egs_download_total > 0:

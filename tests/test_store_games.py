@@ -1329,6 +1329,31 @@ def test_cancelled_egs_resolution_does_not_start_portproton(
 
     popen.assert_not_called()
 
+def test_store_speeds_count_each_report_once() -> None:
+    for store in ("gog", "egs"):
+        output = (
+            b"Download\t- 0.00 MiB/s\nDownload\t- 11.00 MiB/s\n"
+            b"Disk\t- 5.00 MiB/s\nDownload\t- 1.00 Mi"
+        )
+        process = MagicMock()
+        process.readAllStandardOutput.return_value.data.side_effect = (
+            output, b"B/s\nDisk\t- 0.00 MiB/s\n", b"ETA: 00:01:00\n",
+        )
+        window = SimpleNamespace(
+            gog_process=process, egs_process=process, gog_download_output="", egs_download_output="",
+            store_speeds={"Download": 99.0}, downloadSpeedLabel=MagicMock(), diskSpeedLabel=MagicMock(),
+            _update_active_download_details=MagicMock(), downloadActiveDetails=MagicMock(),
+        )
+        read = getattr(MainWindowDownloadTabMixin, f"_read_{store}_download_output")
+        read(window)
+        assert window.store_speeds == {"Download": 11.0, "Disk": 5.0}
+        read(window)
+        read(window)
+        assert window.store_speeds == {"Download": 1.0, "Disk": 0.0}
+        assert "1.00" in window.downloadSpeedLabel.setText.call_args.args[0]
+        assert "0.00" in window.diskSpeedLabel.setText.call_args.args[0]
+
+
 def test_egs_update_progress_shows_downloaded_and_total() -> None:
     details = []
     progress = MagicMock()
@@ -1337,7 +1362,7 @@ def test_egs_update_progress_shows_downloaded_and_total() -> None:
         readAllStandardOutput=lambda: SimpleNamespace(data=lambda: output),
     )
     window = cast(MainWindowDownloadTabMixin, SimpleNamespace(
-        egs_process=process, egs_download_output="", egs_download_total=0.0,
+        egs_process=process, egs_download_output="", egs_download_total=0.0, store_speeds={},
         downloadOverallProgress=progress, downloadSpeedLabel=MagicMock(),
         diskSpeedLabel=MagicMock(), downloadActiveDetails=MagicMock(),
         _update_active_download_details=details.append,
