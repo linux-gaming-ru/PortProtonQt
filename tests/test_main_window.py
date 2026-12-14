@@ -3477,6 +3477,84 @@ def test_library_source_multiselection(
         )
 
 
+@mark.parametrize("store, app_id, title", [
+    ("egs", "skull-and-bones", "Skull and Bones"),
+    ("gog", "12345", "The Witcher 3"),
+])
+def test_store_purchase_appears_after_one_refresh(
+    monkeypatch: MonkeyPatch, store: str, app_id: str, title: str,
+) -> None:
+    library = [{"app_id": "existing", "title": "Existing game"}]
+    metadata = []
+    monkeypatch.setattr(game_config, "get_library_filters", lambda hidden: (store, False))
+    monkeypatch.setattr(game_config, "get_only_installed", lambda: False)
+    monkeypatch.setattr(library_tab_module.QTimer, "singleShot", lambda delay, callback: callback())
+    monkeypatch.setattr(MainWindow, "_get_custom_store_data", lambda source, app_id, title: (title, ""))
+    monkeypatch.setattr(
+        "portprotonqt.main_window.get_steam_game_info_async",
+        lambda title, url, callback: metadata.append(callback),
+    )
+    window = cast(Any, SimpleNamespace(
+        _loading_games=False, launch_exe=None, _refresh_in_progress=False,
+        searchEdit=MagicMock(), refreshButton=MagicMock(), _gamepad_tooltip_map={},
+        _upgrade_legacy_gog_library=MagicMock(return_value=False),
+        detail_page_manager=SimpleNamespace(_current_detail_source=None),
+        game_library_manager=MagicMock(), tray_manager=None, _get_portproton_desktop_files=MagicMock(),
+    ))
+    api = SimpleNamespace(load_library=lambda: library, load_installed=dict, is_game_installed=lambda *args: False)
+    setattr(window, f"{store}_api", api)
+    refresh = MagicMock()
+    setattr(window, f"_refresh_{store}_library", refresh)
+    setattr(window, f"_update_{store}_account_state", MagicMock())
+    window.loadGames = MainWindow.loadGames.__get__(window)
+    loader = f"_load_{store}_games_async"
+    setattr(window, loader, getattr(MainWindow, loader).__get__(window))
+    window.games_loaded = SimpleNamespace(emit=MainWindow.on_games_loaded.__get__(window))
+    window.loadGames()
+    metadata.pop(0)({})
+    assert [game[0] for game in window.games] == ["Existing game"]
+
+    LibraryMixin.refreshGames(window)
+    refresh.assert_called_once_with()
+    library.append({"app_id": app_id, "title": title})
+    getattr(GOGMixin, f"_on_{store}_library_loaded")(window, library)
+    metadata.pop(0)({})  # Complete the pre-purchase snapshot last.
+    for callback in metadata:
+        callback({})
+
+    displayed = window.game_library_manager.set_games.call_args.args[0]
+    assert [game[0] for game in displayed] == ["Existing game", title]
+    assert displayed[1][5] == f"{store}://install/{app_id}"
+    assert window._loaded_library_cache[store] == displayed
+
+
+def test_egs_refresh_during_library_load_reloads_once(monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.setattr(game_config, "get_library_filters", lambda hidden: ("egs", False))
+    callbacks = []
+    window = cast(Any, SimpleNamespace(
+        _loading_games=False, launch_exe=None, _refresh_in_progress=True,
+        _load_egs_games_async=callbacks.append, _update_egs_account_state=MagicMock(),
+        detail_page_manager=SimpleNamespace(_current_detail_source=None),
+        game_library_manager=MagicMock(), tray_manager=None,
+        _get_portproton_desktop_files=MagicMock(), _loaded_library_cache={},
+    ))
+    window.loadGames = MainWindow.loadGames.__get__(window)
+    window.games_loaded = SimpleNamespace(emit=MainWindow.on_games_loaded.__get__(window))
+    window.loadGames(force_load=True)
+    GOGMixin._on_egs_library_loaded(window, [{"app_id": "new"}])
+    window.loadGames(force_load=True)
+    callbacks[0]([("old",)])
+    window.game_library_manager.set_games.assert_not_called()
+    assert window._loaded_library_cache == {}
+    assert window._refresh_in_progress
+
+    callbacks[1]([("new",)])
+    assert len(callbacks) == 2
+    assert window._loaded_library_cache == {"egs": [("new",)]}
+    assert window.games == [("new",)]
+    assert not window._refresh_in_progress
+
+
 @mark.parametrize("source", ["portproton", "native"])
 def test_library_loads_only_selected_sources(monkeypatch: MonkeyPatch, source: str) -> None:
     _application = QApplication.instance() or QApplication([])
