@@ -263,6 +263,103 @@ def test_shutdown_waits_for_an_active_download(
         worker.wait(THREAD_TIMEOUT_MS)
 
 
+def test_desktop_scan_returns_once_on_ui_thread(
+    application: QCoreApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PySide6.QtCore import QObject
+    from portprotonqt.main_window import MainWindow
+    from portprotonqt.steam_api import api
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    for name in ("valid.desktop", "invalid.desktop"):
+        (tmp_path / name).touch()
+    window = cast(Any, QObject())
+    window.portproton_location = str(tmp_path)
+    window.pending_games = []
+    threads = []
+    results = []
+
+    def process(path: str, callback: Any) -> None:
+        threads.append(threading.get_ident())
+        if Path(path).name == "invalid.desktop":
+            raise OSError("unreadable")
+        callback(("Game",))
+        callback(None)
+
+    window._process_desktop_file_async = process
+    MainWindow._load_portproton_games_async(window, lambda games: results.append((games, threading.get_ident())))
+    for _ in range(3):
+        assert api._METADATA_LOOKUPS.waitForDone(THREAD_TIMEOUT_MS)
+        application.processEvents()
+    assert len(threads) == 2
+    assert threading.get_ident() not in threads
+    assert results == [([("Game",)], threading.get_ident())]
+    assert len(window.pending_games) == 2
+
+
+def test_steam_game_preparation_runs_off_ui_thread(
+    application: QCoreApplication, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from portprotonqt import main_window
+    from portprotonqt.steam_api import api
+
+    window = MagicMock(_shutdown_started=False, pending_games=[])
+    window._get_custom_steam_data.return_value = ("Custom title", "custom-cover.png")
+    ui_thread = threading.get_ident()
+    worker_threads: list[int] = []
+    results: list[tuple[list[tuple], int]] = []
+
+    def format_playtime(seconds: int) -> str:
+        worker_threads.append(threading.get_ident())
+        return str(seconds)
+
+    monkeypatch.setattr(main_window, "get_steam_installed_games", lambda: [("Game", 42, 0, 60)])
+    monkeypatch.setattr(main_window, "format_playtime", format_playtime)
+    monkeypatch.setattr(
+        main_window, "get_full_steam_game_info_async",
+        lambda appid, callback, fallback_name: callback({"description": "Description"}),
+    )
+    main_window.MainWindow._load_steam_games_async(
+        window, lambda games: results.append((games, threading.get_ident())),
+    )
+    for _ in range(2):
+        assert api._METADATA_LOOKUPS.waitForDone(THREAD_TIMEOUT_MS)
+        application.processEvents()
+    assert len(worker_threads) == 1 and worker_threads[0] != ui_thread
+    assert len(results) == 1
+    games, callback_thread = results[0]
+    assert callback_thread == ui_thread
+    assert [game[:4] for game in games] == [("Custom title", "Description", "custom-cover.png", 42)]
+    assert window.pending_games == [None]
+
+
+def test_shutdown_waits_for_steam_scan(application: QCoreApplication, monkeypatch: pytest.MonkeyPatch) -> None:
+    from portprotonqt.main_window import MainWindow
+
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    window = MagicMock(_shutdown_started=False)
+    callback = MagicMock()
+
+    def scan() -> list[tuple]:
+        entered.set()
+        assert release.wait(SYNC_TIMEOUT_SECONDS)
+        finished.set()
+        return []
+
+    monkeypatch.setattr("portprotonqt.main_window.get_steam_installed_games", scan)
+    MainWindow._load_steam_games_async(window, callback)
+    try:
+        assert entered.wait(SYNC_TIMEOUT_SECONDS)
+        window._shutdown_started = True
+        release.set()
+        MainWindowWorkersMixin()._stopBackgroundWorkers()
+        assert finished.is_set()
+        application.processEvents()
+        callback.assert_not_called()
+    finally:
+        release.set()
+
+
 def test_shutdown_waits_for_active_artwork_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     from portprotonqt.steam_api import api
 

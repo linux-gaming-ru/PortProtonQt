@@ -41,6 +41,7 @@ from portprotonqt.image_utils import (
     set_all_animated_covers_suspended,
 )
 from portprotonqt.steam_api import get_steam_game_info_async, get_full_steam_game_info_async, get_cached_steam_game_info, get_steam_installed_games, fetch_sgdb_cover_async, get_steam_launch_commands
+from portprotonqt.steam_api.api import _METADATA_LOOKUPS, _queue_metadata_lookup
 from portprotonqt.theme_manager import SystemThemeWatcher, ThemeManager
 from portprotonqt.time_utils import save_last_launch, get_last_launch, get_playtime_for_exe, format_playtime, get_last_launch_timestamp, format_last_launch
 from portprotonqt.config import (
@@ -583,7 +584,7 @@ class MainWindow(
         self.keyboard = VirtualKeyboard(self, self.theme)
         from portprotonqt.system_keyboard import SystemKeyboard
         self.system_keyboard = SystemKeyboard(self)
-        QTimer.singleShot(0, self.system_keyboard, self.system_keyboard.start)
+        QTimer.singleShot(0, self, self._start_system_keyboard_after_boot)
 
         self.detail_animations = DetailPageAnimations(self, self.theme)
         self._animations = {}
@@ -613,6 +614,12 @@ class MainWindow(
         self.startup_load_timer.timeout.connect(self.loadGames)
         self.startup_load_timer.start()
 
+    def _start_system_keyboard_after_boot(self) -> None:
+        if self.boot_animation is not None:
+            self.boot_animation.finished.connect(self.system_keyboard.start)
+        else:
+            self.system_keyboard.start()
+
     def start_boot_animation(self) -> None:
         """Show the boot page when entering fullscreen."""
         if not self.isFullScreen() or self.boot_animation is not None:
@@ -626,8 +633,8 @@ class MainWindow(
             return
         try:
             animation = BootAnimation(self.theme, path, self.startup_stack)
-        except ImportError as error:
-            logger.warning("Qt Multimedia unavailable for boot video: %s", error)
+        except OSError as error:
+            logger.warning("Native media unavailable for boot video: %s", error)
             return
         self.boot_animation = animation
         self.startup_stack.addWidget(animation)
@@ -1084,19 +1091,16 @@ class MainWindow(
 
                 def check_completion():
                     if all(completed.values()):
-                        QApplication.processEvents()  # Keep UI responsive
                         on_all_games_favorites()
 
                 def portproton_callback(games):
                     results['portproton'] = games
                     completed['portproton'] = True
-                    QApplication.processEvents()  # Keep UI responsive
                     check_completion()
 
                 def steam_callback(games):
                     results['steam'] = games
                     completed['steam'] = True
-                    QApplication.processEvents()  # Keep UI responsive
                     check_completion()
 
                 def gog_callback(games):
@@ -1138,24 +1142,20 @@ class MainWindow(
                             if key not in seen:
                                 seen.add(key)
                                 games.append(game)
-                    QApplication.processEvents()  # Keep UI responsive
                     self.games_loaded.emit(games)
 
                 def check_completion():
                     if all(completed.values()):
-                        QApplication.processEvents()  # Keep UI responsive
                         on_all_games()
 
                 def portproton_callback(games):
                     results['portproton'] = games
                     completed['portproton'] = True
-                    QApplication.processEvents()  # Keep UI responsive
                     check_completion()
 
                 def steam_callback(games):
                     results['steam'] = games
                     completed['steam'] = True
-                    QApplication.processEvents()  # Keep UI responsive
                     check_completion()
 
                 def gog_callback(games):
@@ -1297,56 +1297,54 @@ class MainWindow(
         statistics_file = get_statistics_path()
         processed_count = 0
 
-        def on_game_info(game: dict, steam_info: dict) -> None:
-            nonlocal processed_count
+        def build_game(game: dict, steam_info: dict) -> tuple | None:
             app_id = str(game.get("app_id", ""))
             name, custom_cover = MainWindow._get_custom_store_data(
                 "gog", app_id, str(game.get("title", app_id))
             )
             is_installed = api.is_game_installed(app_id, installed)
-            if not only_installed or is_installed:
-                action = "launch" if is_installed else "install"
-                target = api.get_launch_target(app_id) if is_installed else None
-                playtime_seconds = get_playtime_for_exe(
-                    statistics_file, target, exact_path=True
-                ) if target else 0
-                playtime_seconds = playtime_seconds or 0
-                games.append((
-                    name, str(game.get("description", "")),
-                    custom_cover or str(game.get("cover", "")),
-                    app_id,
-                    steam_info.get("controller_support", ""),
-                    f"gog://{action}/{app_id}",
-                    get_last_launch(f"gog-{app_id}") if target else _("Never"),
-                    format_playtime(playtime_seconds),
-                    steam_info.get("protondb_tier", ""),
-                    steam_info.get("anticheat_status", ""),
-                    get_last_launch_timestamp(f"gog-{app_id}") if target else 0,
-                    playtime_seconds,
-                    "gog",
-                    steam_info.get("anticheat_slug", ""),
-                    steam_info.get("ppdb_id", ""), steam_info.get("ppdb_rating", ""),
-                    steam_info.get("appid", ""),
-                ))
+            if only_installed and not is_installed:
+                return None
+            action = "launch" if is_installed else "install"
+            target = api.get_launch_target(app_id) if is_installed else None
+            playtime_seconds = get_playtime_for_exe(
+                statistics_file, target, exact_path=True
+            ) if target else 0
+            playtime_seconds = playtime_seconds or 0
+            return (
+                name, str(game.get("description", "")),
+                custom_cover or str(game.get("cover", "")),
+                app_id,
+                steam_info.get("controller_support", ""),
+                f"gog://{action}/{app_id}",
+                get_last_launch(f"gog-{app_id}") if target else _("Never"),
+                format_playtime(playtime_seconds),
+                steam_info.get("protondb_tier", ""),
+                steam_info.get("anticheat_status", ""),
+                get_last_launch_timestamp(f"gog-{app_id}") if target else 0,
+                playtime_seconds,
+                "gog",
+                steam_info.get("anticheat_slug", ""),
+                steam_info.get("ppdb_id", ""), steam_info.get("ppdb_rating", ""),
+                steam_info.get("appid", ""),
+            )
+
+        def on_game_ready(game: tuple | None) -> None:
+            nonlocal processed_count
+            if getattr(self, "_shutdown_started", False):
+                return
+            if game is not None:
+                games.append(game)
             processed_count += 1
             if processed_count == len(library):
                 callback(games)
 
-        for game in library:
-            app_id = str(game.get("app_id", ""))
-            steam_appid = str(game.get("steam_appid", ""))
-            if steam_appid:
-                get_full_steam_game_info_async(
-                    int(steam_appid),
-                    lambda info, current_game=game: on_game_info(current_game, info),
-                    fallback_name=str(game.get("title", app_id)),
-                )
-                continue
-            get_steam_game_info_async(
-                str(game.get("title", app_id)),
-                f"gog://launch/{app_id}",
-                lambda info, current_game=game: on_game_info(current_game, info),
-            )
+        def on_game_info(game: dict, steam_info: dict) -> None:
+            if getattr(self, "_shutdown_started", False):
+                return
+            _queue_metadata_lookup(lambda: build_game(game, steam_info), on_game_ready, None)
+
+        MainWindow._load_store_metadata(self, library, "gog", on_game_info)
 
     def _load_egs_games_async(self, callback: Callable[[list[tuple]], None]) -> None:
         library = [game for game in self.egs_api.load_library() if game.get("app_id")]
@@ -1355,10 +1353,9 @@ class MainWindow(
         if not library:
             callback(games)
             return
-        installed_data = None
+        installed_data = self.egs_api.load_installed()
         installed_by_id = {}
         if only_installed:
-            installed_data = self.egs_api.load_installed()
             installed_by_id = {
                 str(game["app_id"]): self.egs_api.is_game_installed(
                     str(game["app_id"]), installed_data
@@ -1376,55 +1373,65 @@ class MainWindow(
         statistics_file = get_statistics_path()
         processed_count = 0
 
-        def on_game_info(game: dict, steam_info: dict) -> None:
-            nonlocal processed_count
+        def build_game(game: dict, steam_info: dict) -> tuple:
             app_id = str(game["app_id"])
             name, custom_cover = MainWindow._get_custom_store_data(
                 "egs", app_id, str(game.get("title", app_id))
             )
-            installed = (
-                installed_by_id[app_id] if only_installed
-                else self.egs_api.is_game_installed(app_id)
+            target = self.egs_api.get_launch_target(app_id, installed_data)
+            installed = only_installed or bool(target)
+            description = str(game.get("description", ""))
+            if not description or description == str(game.get("title", "")):
+                description = str(steam_info.get("description", ""))
+            playtime = get_playtime_for_exe(statistics_file, target, exact_path=True) if target else 0
+            playtime = playtime or 0
+            return (
+                name, description,
+                custom_cover or str(game.get("cover", "")), app_id,
+                steam_info.get("controller_support", ""),
+                f"egs://{'launch' if installed else 'install'}/{app_id}",
+                get_last_launch(f"egs-{app_id}") if target else _("Never"),
+                format_playtime(playtime), steam_info.get("protondb_tier", ""),
+                steam_info.get("anticheat_status", ""),
+                get_last_launch_timestamp(f"egs-{app_id}") if target else 0,
+                playtime, "egs", steam_info.get("anticheat_slug", ""),
+                steam_info.get("ppdb_id", ""), steam_info.get("ppdb_rating", ""),
+                steam_info.get("appid", ""),
             )
-            if not only_installed or installed:
-                target = None
-                if installed:
-                    if only_installed:
-                        target = self.egs_api.get_launch_target(
-                            app_id, installed_data
-                        )
-                    else:
-                        target = self.egs_api.get_launch_target(app_id)
-                description = str(game.get("description", ""))
-                if not description or description == str(game.get("title", "")):
-                    description = str(steam_info.get("description", ""))
-                playtime = get_playtime_for_exe(
-                    statistics_file, target, exact_path=True
-                ) if target else 0
-                playtime = playtime or 0
-                games.append((
-                    name, description,
-                    custom_cover or str(game.get("cover", "")), app_id,
-                    steam_info.get("controller_support", ""),
-                    f"egs://{'launch' if installed else 'install'}/{app_id}",
-                    get_last_launch(f"egs-{app_id}") if target else _("Never"),
-                    format_playtime(playtime), steam_info.get("protondb_tier", ""),
-                    steam_info.get("anticheat_status", ""),
-                    get_last_launch_timestamp(f"egs-{app_id}") if target else 0,
-                    playtime, "egs", steam_info.get("anticheat_slug", ""),
-                    steam_info.get("ppdb_id", ""), steam_info.get("ppdb_rating", ""),
-                    steam_info.get("appid", ""),
-                ))
+
+        def on_game_ready(game: tuple | None) -> None:
+            nonlocal processed_count
+            if getattr(self, "_shutdown_started", False):
+                return
+            if game is not None:
+                games.append(game)
             processed_count += 1
             if processed_count == len(library):
                 callback(games)
 
+        def on_game_info(game: dict, steam_info: dict) -> None:
+            if getattr(self, "_shutdown_started", False):
+                return
+            _queue_metadata_lookup(lambda: build_game(game, steam_info), on_game_ready, None)
+
+        MainWindow._load_store_metadata(self, library, "egs", on_game_info)
+
+    def _load_store_metadata(
+        self, library: list[dict], source: str, on_game_info: Callable[[dict, dict], None],
+    ) -> None:
+        def request_info(game: dict, deliver: Callable[[dict], None]) -> None:
+            app_id = str(game["app_id"])
+            title = str(game.get("title", app_id))
+            steam_id = str(game.get("steam_appid", "")) if source == "gog" else ""
+            if steam_id:
+                get_full_steam_game_info_async(int(steam_id), deliver, fallback_name=title)
+            else:
+                get_steam_game_info_async(title, f"{source}://launch/{app_id}", deliver)
+
+        if getattr(self, "_shutdown_started", False):
+            return
         for game in library:
-            get_steam_game_info_async(
-                str(game.get("title", game["app_id"])),
-                f"egs://launch/{game['app_id']}",
-                lambda info, current_game=game: on_game_info(current_game, info),
-            )
+            request_info(game, lambda info, current=game: on_game_info(current, info))
 
     def _upgrade_legacy_gog_library(
         self, api: GOGAPI, library: list[dict], callback: Callable[[list], None]
@@ -1449,16 +1456,11 @@ class MainWindow(
 
     def _load_steam_games_async(self, callback: Callable[[list[tuple]], None]):
         steam_games = []
-        installed_games = get_steam_installed_games()
-        logger.info("Found %d installed Steam games: %s", len(installed_games), [g[0] for g in installed_games])
-        if not installed_games:
-            callback(steam_games)
-            return
-        self.total_games = len(installed_games)
+        installed_count = 0
         processed_count = 0
 
-        def on_game_info(info: dict, name, appid, last_played, playtime_seconds):
-            nonlocal processed_count
+        def build_game(info: dict, game: tuple[str, int, int, int]) -> tuple:
+            name, appid, last_played, playtime_seconds = game
             if not info:
                 logger.warning("No info retrieved for game %s (appid %s)", name, appid)
                 info = {
@@ -1471,7 +1473,7 @@ class MainWindow(
                 }
             name, custom_cover = self._get_custom_steam_data(appid, name)
             last_launch = format_last_launch(datetime.fromtimestamp(last_played)) if last_played else _("Never")
-            steam_games.append((
+            return (
                 name,
                 info.get('description', ''),
                 custom_cover or info.get('cover', ''),
@@ -1488,14 +1490,39 @@ class MainWindow(
                 info.get("anticheat_slug", ""),
                 info.get("ppdb_id", ""),
                 info.get("ppdb_rating", ""),
-            ))
+            )
+
+        def on_game_ready(game: tuple | None) -> None:
+            nonlocal processed_count
+            if getattr(self, "_shutdown_started", False):
+                return
+            if game is not None:
+                steam_games.append(game)
             processed_count += 1
             self.pending_games.append(None)
-            if processed_count == len(installed_games):
+            if processed_count == installed_count:
                 callback(steam_games)
 
-        for name, appid, last_played, playtime_seconds in installed_games:
-            get_full_steam_game_info_async(appid, lambda info, n=name, a=appid, lp=last_played, pt=playtime_seconds: on_game_info(info, n, a, lp, pt), fallback_name=name)
+        def on_game_info(info: dict, game: tuple[str, int, int, int]) -> None:
+            if not getattr(self, "_shutdown_started", False):
+                _queue_metadata_lookup(lambda: build_game(info, game), on_game_ready, None)
+
+        def on_scanned(installed_games: list[tuple[str, int, int, int]]) -> None:
+            nonlocal installed_count
+            if getattr(self, "_shutdown_started", False):
+                return
+            installed_count = len(installed_games)
+            logger.info("Found %d installed Steam games: %s", installed_count, [g[0] for g in installed_games])
+            if not installed_games:
+                callback(steam_games)
+                return
+            self.total_games = installed_count
+            for game in installed_games:
+                get_full_steam_game_info_async(
+                    game[1], lambda info, current=game: on_game_info(info, current), fallback_name=game[0]
+                )
+
+        _queue_metadata_lookup(get_steam_installed_games, on_scanned, [])
 
     @staticmethod
     def _get_custom_steam_data(
@@ -1538,35 +1565,50 @@ class MainWindow(
         return custom_name, ""
 
     def _load_portproton_games_async(self, callback: Callable[[list[tuple]], None]):
-        games = []
-        xdg_data_home = os.getenv(
-            "XDG_DATA_HOME",
-            os.path.join(os.path.expanduser("~"), ".local", "share"),
-        )
-        remove_empty_custom_data_dirs(
-            os.path.join(xdg_data_home, "PortProtonQt", "custom_data")
-        )
-        if not self.portproton_location:
-            callback(games)
-            return
-        desktop_files = [entry.path for entry in os.scandir(self.portproton_location)
-                        if entry.name.endswith(".desktop")]
-        if not desktop_files:
-            callback(games)
-            return
-        self.total_games = len(desktop_files)
-        processed_count = 0
-        def on_desktop_processed(result: tuple | None, games=games):
-            nonlocal processed_count
+        location = self.portproton_location
+        games: list[tuple] = []
+        pending: set[str] = set()
+
+        def scan() -> list[str]:
+            data_home = os.getenv("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+            remove_empty_custom_data_dirs(os.path.join(data_home, "PortProtonQt", "custom_data"))
+            if not location:
+                return []
+            with os.scandir(location) as entries:
+                return [entry.path for entry in entries if entry.name.endswith(".desktop")]
+
+        def complete(path: str, result: tuple | None) -> None:
+            if path not in pending or getattr(self, "_shutdown_started", False):
+                return
+            pending.remove(path)
             if result:
                 games.append(result)
             self.pending_games.append(None)
-            processed_count += 1
-            if processed_count == len(desktop_files):
+            if not pending:
                 callback(games)
-        with ThreadPoolExecutor() as executor:
-            for file_path in desktop_files:
-                executor.submit(self._process_desktop_file_async, file_path, on_desktop_processed)
+
+        def process(path: str) -> None:
+            def deliver(result: tuple | None) -> None:
+                QTimer.singleShot(0, self, lambda: complete(path, result))
+
+            try:
+                self._process_desktop_file_async(path, deliver)
+            except Exception:
+                logger.exception("Failed to load desktop entry %s", path)
+                deliver(None)
+
+        def on_scanned(paths: list[str]) -> None:
+            if getattr(self, "_shutdown_started", False):
+                return
+            if not paths:
+                callback(games)
+                return
+            pending.update(paths)
+            self.total_games = len(paths)
+            for path in paths:
+                _METADATA_LOOKUPS.start(lambda current=path: process(current))
+
+        _queue_metadata_lookup(scan, on_scanned, [])
 
     def _generate_missing_portproton_icon(self, game_exe: str, icon_path: str, desktop_name: str) -> str:
         custom_icon = get_custom_icon_path(game_exe)
@@ -1661,17 +1703,14 @@ class MainWindow(
             except Exception as e:
                 logger.error(f"Failed to parse playtime data: {e}")
 
+        user_metadata_file = os.path.join(user_game_folder, "metadata.txt")
+        translations = {'name': desktop_name, 'description': ''}
+        if os.path.exists(user_metadata_file):
+            translations = read_metadata_translations(user_metadata_file, get_metadata_language())
+        last_launch = get_last_launch(exe_name) if exe_name else _("Never")
+        last_launch_timestamp = get_last_launch_timestamp(exe_name) if exe_name else 0
+
         def on_steam_info(steam_info: dict):
-            # Get current language
-            language_code = get_metadata_language()
-
-            # Read translations from metadata.txt
-            user_metadata_file = os.path.join(user_game_folder, "metadata.txt")
-
-            translations = {'name': desktop_name, 'description': ''}
-            if os.path.exists(user_metadata_file):
-                translations = read_metadata_translations(user_metadata_file, language_code)
-
             final_name = translations['name']
             final_desc = translations['description'] or steam_info.get("description", "")
             final_cover = (
@@ -1686,11 +1725,11 @@ class MainWindow(
                 steam_info.get("appid", ""),
                 steam_info.get("controller_support", ""),
                 exec_line,
-                get_last_launch(exe_name) if exe_name else _("Never"),
+                last_launch,
                 formatted_playtime,
                 steam_info.get("protondb_tier", ""),
                 steam_info.get("anticheat_status", ""),
-                get_last_launch_timestamp(exe_name) if exe_name else 0,
+                last_launch_timestamp,
                 playtime_seconds,
                 "portproton",
                 steam_info.get("anticheat_slug", ""),
@@ -1699,11 +1738,6 @@ class MainWindow(
             ))
 
         if economy_mode:
-            language_code = get_metadata_language()
-            user_metadata_file = os.path.join(user_game_folder, "metadata.txt")
-            translations = {'name': desktop_name, 'description': ''}
-            if os.path.exists(user_metadata_file):
-                translations = read_metadata_translations(user_metadata_file, language_code)
             cached_steam_info = {} if themed_launch_icon else get_cached_steam_game_info(desktop_name, exec_line)
             final_name = translations['name'] or cached_steam_info.get("name", "")
             final_desc = translations['description'] or cached_steam_info.get("description", "")
@@ -1726,11 +1760,11 @@ class MainWindow(
                 cached_steam_info.get("appid", ""),
                 cached_steam_info.get("controller_support", ""),
                 exec_line,
-                get_last_launch(exe_name) if exe_name else _("Never"),
+                last_launch,
                 formatted_playtime,
                 "",
                 "",
-                get_last_launch_timestamp(exe_name) if exe_name else 0,
+                last_launch_timestamp,
                 playtime_seconds,
                 "portproton",
                 "",

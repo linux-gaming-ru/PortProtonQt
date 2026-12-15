@@ -590,6 +590,7 @@ def test_game_card_uses_exe_fallback_without_valid_cover(
     def fake_load(_cover: str, _width: int, _height: int, _callback: Any, **kwargs: str) -> None:
         calls.append(kwargs)
 
+    card._load_static_cover = GameCard._load_static_cover.__get__(card)
     monkeypatch.setattr(game_card_module, "load_pixmap_async", fake_load)
     GameCard._load_cover_image(card, "")
     GameCard._load_cover_image(card, str(broken_cover))

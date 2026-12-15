@@ -50,6 +50,7 @@ install_data(
 
 install_data(
   'native_gamepad.py',
+  'native_media.py',
   install_dir: pythondir / meson.project_name(),
 )
 
@@ -73,6 +74,14 @@ shared_library(
   'portprotonqt_gamepad',
   gamepad_sources,
   dependencies: sdl3_dep,
+  install: true,
+  install_dir: pkgdatadir,
+)
+
+shared_library(
+  'portprotonqt_media',
+  media_sources,
+  dependencies: media_deps,
   install: true,
   install_dir: pkgdatadir,
 )

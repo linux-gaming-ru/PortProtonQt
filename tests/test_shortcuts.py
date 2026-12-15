@@ -2801,6 +2801,7 @@ def test_sgdb_cloud_urls_use_proxy(
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(api, "CacheManager", lambda: SimpleNamespace(cache_dir=tmp_path))
     monkeypatch.setattr(portproton_api, "get_user_conf_setting", lambda name: "CLOUD")
+    monkeypatch.setattr(api, "_mirror_cache", None)
     url = f"https://cdn2.steamgriddb.com/{image_type}/asset.png"
 
     def download(_url: str, path: str, timeout: int) -> str | None:

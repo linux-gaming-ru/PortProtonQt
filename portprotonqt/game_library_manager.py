@@ -107,6 +107,7 @@ class GameLibraryManager:
         self.dirty = False
         # Initialize search optimizer
         self.search_optimizer = SearchOptimizer()
+        self._search_index_dirty = False
         self.search_thread: ThreadedSearch | None = None
 
     def create_games_library_widget(self):
@@ -633,11 +634,13 @@ class GameLibraryManager:
             self._cancel_incremental_add()
             return
 
+        batch_size = self._incremental_batch_size
+        batch_budget_ms = self._incremental_batch_budget_ms
         batch_timer = QElapsedTimer()
         batch_timer.start()
         self.gamesListLayout.setEnabled(False)
         try:
-            for _ in range(min(self._incremental_batch_size, len(self._incremental_add_queue))):
+            for _ in range(min(batch_size, len(self._incremental_add_queue))):
                 game_key = self._incremental_add_queue.popleft()
                 game_data = self._incremental_new_games_map.get(game_key)
                 if game_data is None or self.context_menu_manager is None:
@@ -652,17 +655,21 @@ class GameLibraryManager:
                     card.setVisible(should_be_visible)
                     card.set_animated_cover_paused(not should_be_visible)
                 self.gamesListLayout.insertWidget(self._incremental_card_positions[game_key], card)
-                if batch_timer.elapsed() >= self._incremental_batch_budget_ms:
+                if batch_timer.elapsed() >= batch_budget_ms:
                     break
         finally:
-            self.gamesListLayout.invalidate()
+            # Reflow only once the queue is drained to avoid per-batch layout churn.
+            reflow = not self._incremental_add_queue
+            if reflow:
+                self.gamesListLayout.invalidate()
             self.gamesListLayout.setEnabled(True)
-            if self.layout_mode in {"horizontal", "horizontal_top"}:
-                self.gamesListWidget.resize(
-                    self.gamesListWidget.size().expandedTo(self.gamesListLayout.minimumSize())
-                )
-            self.gamesListLayout.activate()
-            self.gamesListWidget.updateGeometry()
+            if reflow:
+                if self.layout_mode in {"horizontal", "horizontal_top"}:
+                    self.gamesListWidget.resize(
+                        self.gamesListWidget.size().expandedTo(self.gamesListLayout.minimumSize())
+                    )
+                self.gamesListLayout.activate()
+                self.gamesListWidget.updateGeometry()
 
         self._focus_first_visible_card()
         if self._incremental_add_queue:
@@ -1014,8 +1021,8 @@ class GameLibraryManager:
         self.filtered_games = self.games
         self._focus_first_card_after_update = bool(games) and focus_first_card
 
-        # Build search indices for fast searching
-        self._build_search_indices(games)
+        # Search indices are built lazily on the first query to keep loading cheap.
+        self._search_index_dirty = True
 
         self.dirty = True  # Full resort needed
         self._pending_update = True
@@ -1036,6 +1043,7 @@ class GameLibraryManager:
                 lambda game: game[0],
             )
         )
+        self._search_index_dirty = False
 
     def _update_missing_exe_button(self) -> None:
         update_button = getattr(self.main_window, "updateDeleteMissingExeButton", None)
@@ -1120,5 +1128,7 @@ class GameLibraryManager:
             self.update_game_grid(is_filter=True)
             return
 
+        if self._search_index_dirty:
+            self._build_search_indices(self.games)
         self.filtered_games = search_index(self.search_optimizer, search_text)
         self.update_game_grid(is_filter=True)

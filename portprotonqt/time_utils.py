@@ -282,14 +282,15 @@ def get_playtime_for_exe(
     target_path = os.path.normpath(exe_path)
     target_name = os.path.splitext(os.path.basename(target_path))[0].lower()
     target_sha = None
-    try:
-        sha = hashlib.sha256()
-        with open(target_path, "rb") as exe_file:
-            for chunk in iter(lambda: exe_file.read(65536), b""):
-                sha.update(chunk)
-        target_sha = sha.hexdigest()
-    except OSError:
-        target_sha = None
+    if not exact_path:
+        try:
+            sha = hashlib.sha256()
+            with open(target_path, "rb") as exe_file:
+                for chunk in iter(lambda: exe_file.read(65536), b""):
+                    sha.update(chunk)
+            target_sha = sha.hexdigest()
+        except OSError:
+            target_sha = None
 
     sha_seconds = None
     exact_seconds = None

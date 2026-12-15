@@ -47,6 +47,9 @@ _ANTICHEAT_CACHE = CacheManager(name="anticheat")
 _PPDB_CACHE = CacheManager(name="ppdb")
 _CACHED_INDEX_LOCK = threading.RLock()
 SGDB_CACHE_DURATION = 24 * 60 * 60
+_MIRROR_CACHE_SECONDS = 5
+_MIRROR_CACHE_LOCK = threading.Lock()
+_mirror_cache: tuple[float, bool] | None = None
 STEAM_CLIENT_ICON_SIZES = (16, 32, 64, 128, 256)
 
 
@@ -60,9 +63,20 @@ def stop_metadata_lookups() -> None:
     _METADATA_LOOKUPS.waitForDone()
 
 
-def _read_sgdb_cover(game_name: str, image_type: str) -> str:
+def _uses_cloud_mirror() -> bool:
     from portprotonqt.portproton_api import get_user_conf_setting
 
+    global _mirror_cache
+    with _MIRROR_CACHE_LOCK:
+        cached = _mirror_cache
+        if cached is not None and time.monotonic() < cached[0]:
+            return cached[1]
+        cloud = get_user_conf_setting("MIRROR") == "CLOUD"
+        _mirror_cache = (time.monotonic() + _MIRROR_CACHE_SECONDS, cloud)
+        return cloud
+
+
+def _read_sgdb_cover(game_name: str, image_type: str) -> str:
     cache_manager = CacheManager()
     safe_name = "".join(c for c in game_name if c.isalnum() or c in " -_")[:50]
     cache_file = cache_manager.cache_dir / f"sgdb_{safe_name}_{image_type}.json"
@@ -82,7 +96,7 @@ def _read_sgdb_cover(game_name: str, image_type: str) -> str:
         text = stream.read().strip()
     if text.startswith('"') and text.endswith('"'):
         text = text[1:-1]
-    if text and get_user_conf_setting("MIRROR") == "CLOUD":
+    if text and _uses_cloud_mirror():
         text = text.replace("https://cdn2.steamgriddb.com/", "https://deckyloader.ru/sgdb-cdn/", 1)
     return text
 
@@ -142,6 +156,16 @@ def _read_app_info(app_id: int) -> dict | None:
 def fetch_app_info_async(app_id: int, callback: Callable[[dict | None], None]) -> None:
     """Asynchronously fetch detailed app info from Steam API."""
     _queue_metadata_lookup(lambda: _read_app_info(app_id), callback, None)
+
+
+def _fetch_app_with_cover(appid: int, callback: Callable[[dict | None, str], None]) -> None:
+    def on_details(details: dict | None) -> None:
+        _queue_metadata_lookup(
+            lambda: get_local_steam_cover(appid, prefer_exact=False),
+            lambda cover: callback(details, cover), "",
+        )
+
+    fetch_app_info_async(appid, on_details)
 
 
 def _get_icon_theme_dir() -> str:
@@ -250,9 +274,7 @@ def _read_protondb_tier(appid: int) -> str:
     if cached is not None:
         return cached.get("tier", "")
 
-    from portprotonqt.portproton_api import get_user_conf_setting
-
-    if get_user_conf_setting("MIRROR") == "CLOUD":
+    if _uses_cloud_mirror():
         url = f"https://deckyloader.ru/protondb/{appid}.json"
     else:
         url = f"https://www.protondb.com/api/v1/reports/summaries/{appid}.json"
@@ -296,6 +318,15 @@ def get_steam_apps_and_index_async(
 ) -> None:
     """Load or reuse the Steam catalog and its index off the GUI thread."""
     _queue_catalog_lookup(_STEAM_APPS_CACHE, load_steam_apps, build_index, callback)
+
+
+def warm_steam_apps_cache() -> None:
+    """Start reading an existing Steam catalog before the library requests it."""
+    def warm() -> None:
+        if _STEAM_APPS_CACHE.is_fresh("steam_apps", CACHE_DURATION):
+            _STEAM_APPS_CACHE.get_data_and_index_async(load_steam_apps, build_index, lambda _: None, CACHE_DURATION)
+
+    _METADATA_LOOKUPS.start(warm)
 
 
 def get_anticheat_data_and_index_async(
@@ -447,13 +478,12 @@ def get_full_steam_game_info_async(
         _queue_metadata_lookup(lambda: get_cached_full_steam_game_info(appid, fallback_name), callback, {})
         return
 
-    def on_app_info(app_info: dict | None) -> None:
+    def on_app_info(app_info: dict | None, cover: str) -> None:
         if not app_info:
             callback({})
             return
         title = decode_text(app_info.get("name", "") or fallback_name)
         description = decode_text(app_info.get("short_description", ""))
-        cover = get_local_steam_cover(appid, prefer_exact=False)
         if not cover:
             cover = f"https://steamcdn-a.akamaihd.net/steam/apps/{appid}/library_600x900_2x.jpg"
 
@@ -476,7 +506,7 @@ def get_full_steam_game_info_async(
 
         get_protondb_tier_async(appid, on_protondb_tier)
 
-    fetch_app_info_async(appid, on_app_info)
+    _fetch_app_with_cover(appid, on_app_info)
 
 
 def _load_cached_json_file(path: str) -> dict | list | None:
@@ -593,9 +623,7 @@ def get_cached_sgdb_cover(game_name: str) -> str:
     cover = cache.load_json(key)
     if not isinstance(cover, str):
         return ""
-    from portprotonqt.portproton_api import get_user_conf_setting
-
-    if get_user_conf_setting("MIRROR") == "CLOUD":
+    if _uses_cloud_mirror():
         cover = cover.replace("https://cdn2.steamgriddb.com/", "https://deckyloader.ru/sgdb-cdn/", 1)
     return cover
 
@@ -780,15 +808,20 @@ def get_steam_game_info_async(
                 fetch_sgdb_cover_async(game_name, on_sgdb_cover_failure)
             return
 
-        for candidate in candidates_ordered:
-            if matching_app:
-                break
-            if not candidate:
-                continue
-            matching_app = search_app(candidate, steam_apps_index or {})
-            if matching_app:
-                break
+        if matching_app is not None:
+            on_match(matching_app)
+            return
 
+        def find_match() -> dict | None:
+            for candidate in candidates_ordered:
+                if candidate and (match := search_app(candidate, steam_apps_index or {})):
+                    cache_manager.save_json(match_key, match)
+                    return match
+            return None
+
+        _queue_metadata_lookup(find_match, on_match, None)
+
+    def on_match(matching_app: dict | None) -> None:
         game_name = desktop_name or exe_name.capitalize()
 
         if not matching_app:
@@ -819,10 +852,8 @@ def get_steam_game_info_async(
             return
 
         appid = matching_app["appid"]
-        if cached_match is None:
-            cache_manager.save_json(match_key, matching_app)
 
-        def on_app_info(app_info: dict | None) -> None:
+        def on_app_info(app_info: dict | None, cover: str) -> None:
             if is_native:
                 info = app_info or {}
                 result = {"appid": appid, "name": info.get("name", game_name),
@@ -833,14 +864,12 @@ def get_steam_game_info_async(
                     result["cover"] = cover
                     callback(result)
 
-                local_cover = get_local_steam_cover(appid, prefer_exact=False)
-                if local_cover:
-                    on_native_cover(local_cover)
+                if cover:
+                    on_native_cover(cover)
                 else:
                     fetch_sgdb_cover_async(result["name"], on_native_cover)
                 return
             if not app_info:
-                cover = get_local_steam_cover(appid, prefer_exact=False)
                 if not cover and not has_custom_data:
                     cover = f"https://steamcdn-a.akamaihd.net/steam/apps/{appid}/library_600x900_2x.jpg"
                 def on_anticheat_info_no_info(anticheat_info: dict) -> None:
@@ -862,7 +891,6 @@ def get_steam_game_info_async(
 
             title = decode_text(app_info.get("name", game_name))
             description = decode_text(app_info.get("short_description", ""))
-            cover = get_local_steam_cover(appid, prefer_exact=False)
             if not cover and not has_custom_data:
                 cover = f"https://steamcdn-a.akamaihd.net/steam/apps/{appid}/library_600x900_2x.jpg"
             controller_support = app_info.get("controller_support", "")
@@ -886,7 +914,7 @@ def get_steam_game_info_async(
 
             get_protondb_tier_async(appid, on_protondb_tier)
 
-        fetch_app_info_async(appid, on_app_info)
+        _fetch_app_with_cover(appid, on_app_info)
 
     if cached_match is not None:
         on_steam_apps_and_index((None, None))

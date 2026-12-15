@@ -39,19 +39,16 @@ def test_theme_video_lookup(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
 
 @fixture
 def startup(tmp_path: Path, monkeypatch: MonkeyPatch) -> Generator[Any, None, None]:
-    import PySide6.QtMultimedia as media
-
     app = QApplication.instance() or QApplication([])
     player = MagicMock()
-    factory = MagicMock(return_value=player)
-    factory.MediaStatus = media.QMediaPlayer.MediaStatus
-    monkeypatch.setattr(media, "QMediaPlayer", factory)
-    monkeypatch.setattr(media, "QAudioOutput", MagicMock())
+    player.frame.return_value = None
+    monkeypatch.setattr(boot, "MediaPlayer", MagicMock(return_value=player))
     monkeypatch.setattr(boot, "find_boot_video", lambda _name: str(tmp_path / "video.mp4"))
     monkeypatch.setattr(display_config, "get_boot_animation_enabled", lambda: True)
     window = cast(Any, QMainWindow())
     window.setStyleSheet(f"QWidget {{ background: {constants.color_surface}; }}")
     window.theme = SimpleNamespace(BOOT_ANIMATION_STYLE=BOOT_ANIMATION_STYLE,
+                                   bootAnimationFrameIntervalMs=constants.bootAnimationFrameIntervalMs,
                                    bootAnimationTimeoutMs=constants.bootAnimationTimeoutMs)
     window.current_theme_name = "test"
     window.startup_stack = QStackedWidget(window)
@@ -76,16 +73,17 @@ def startup(tmp_path: Path, monkeypatch: MonkeyPatch) -> Generator[Any, None, No
 
 
 def test_startup_renders_black_and_real_video_frames(startup: Any) -> None:
-    from PySide6.QtMultimedia import QVideoFrame
-
     window = startup.window
     animation = window.boot_animation
     startup.player.play.assert_not_called()
     window.resize(200, 200)
     window.show()
     startup.app.processEvents()
-    startup.player.play.assert_called_once_with()
+    startup.player.play.assert_called_once_with(
+        animation._video_path, 200, 200,
+    )
     startup.loader.assert_called_once_with()
+    assert not window.startup_load_timer.isActive()
     assert window.startup_stack.currentWidget() is animation
     assert not animation.isWindow()
     assert not startup.library.isVisible()
@@ -96,22 +94,26 @@ def test_startup_renders_black_and_real_video_frames(startup: Any) -> None:
     frame = QImage(32, 16, QImage.Format.Format_RGB32)
     color = QColor(constants.color_accent)
     frame.fill(color)
-    startup.player.setVideoOutput.assert_called_once_with(animation.video)
-    animation.video.videoSink().setVideoFrame(QVideoFrame(frame))
+    startup.player.frame.return_value = frame
+    animation.frame_timer.timeout.emit()
     assert animation.video.isVisible()
     assert animation.video.geometry().center() == animation.rect().center()
     assert animation.video.width() == animation.width()
     assert animation.video.height() == animation.width() // 2
-    assert animation.video.videoSink().videoFrame().toImage().pixelColor(0, 0) == color
+    assert animation.video.pixmap().toImage().pixelColor(0, 0) == color
     image = animation.grab().toImage()
     assert image.pixelColor(100, 0) == black
     assert image.pixelColor(image.width() // 2, image.height() - 1) == black
 
+    square_frame = QImage(16, 16, QImage.Format.Format_RGB32)
+    square_frame.fill(color)
+    startup.player.frame.return_value = square_frame
+    animation.frame_timer.timeout.emit()
+    assert animation.video.geometry() == animation.rect()
+
 
 @mark.parametrize("reason", ["end", "error", "key", "click", "timeout"])
 def test_startup_completion_reveals_library_without_reloading(startup: Any, reason: str) -> None:
-    from PySide6.QtMultimedia import QMediaPlayer
-
     animation = startup.window.boot_animation
     startup.window.show()
     startup.app.processEvents()
@@ -119,9 +121,11 @@ def test_startup_completion_reveals_library_without_reloading(startup: Any, reas
     assert not startup.library.isVisible()
     startup.window.game_library_manager._schedule_focus_first_card.assert_not_called()
     if reason == "end":
-        animation._media_status_changed(QMediaPlayer.MediaStatus.EndOfMedia)
+        startup.player.is_playing.return_value = False
+        animation.frame_timer.timeout.emit()
     elif reason == "error":
-        animation._playback_error(object(), "invalid MP4")
+        startup.player.is_playing.side_effect = RuntimeError("invalid MP4")
+        animation.frame_timer.timeout.emit()
     elif reason == "key":
         QTest.keyClick(animation, Qt.Key.Key_Space)
     elif reason == "click":
@@ -164,6 +168,7 @@ def test_shutdown_cancels_pending_playback_without_loading(startup: Any) -> None
     startup.player.stop.assert_called_once_with()
     startup.loader.assert_not_called()
     assert not animation.timeout.isActive()
+    assert not animation.frame_timer.isActive()
 
 
 def test_gamepad_button_skips_boot_before_normal_routing(startup: Any) -> None:
@@ -207,6 +212,26 @@ def test_boot_polling_only_handles_gamepad_buttons(startup: Any) -> None:
     manager._poll_axis_events.assert_not_called()
     manager.update_mouse_position.assert_not_called()
     assert manager.pending_menu_fullscreen_time == 0.0
+
+
+@mark.parametrize("games", [[], [("Game",)]])
+def test_library_populates_during_boot(startup: Any, games: list[tuple], monkeypatch: MonkeyPatch) -> None:
+    from portprotonqt.config import game_config
+
+    monkeypatch.setattr(game_config, "get_library_filters", lambda hidden: ("steam", False))
+    window = startup.window
+    window._loading_games = True
+    window.tray_manager = None
+    window._get_portproton_desktop_files = MagicMock(return_value=set())
+    window.game_library_manager.games = []
+    startup.app.processEvents()
+    MainWindow.on_games_loaded(window, games)
+    assert not window._loading_games
+    assert window.boot_animation.isVisible()
+    window.game_library_manager.set_games.assert_called_once_with(games, focus_first_card=True)
+    window.boot_animation.finish()
+    window.game_library_manager.set_games.assert_called_once()
+    startup.loader.assert_called_once_with()
 
 
 def test_runtime_boot_does_not_reload_library(startup: Any) -> None:

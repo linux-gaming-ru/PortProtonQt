@@ -1,6 +1,5 @@
 """Tests for UI sound playback and input integration."""
 
-import sys
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +26,22 @@ from portprotonqt.sound_manager import SOUND_EVENTS, SoundManager, _SoundSlot
 from portprotonqt.tabs.system_tab import MainWindowSystemTabMixin
 
 
+def test_sound_slot_shutdown(monkeypatch: MonkeyPatch) -> None:
+    app = Mock()
+    monkeypatch.setattr(sound_manager.QCoreApplication, "instance", lambda: app)
+    effect = Mock()
+    monkeypatch.setattr(sound_manager, "MediaPlayer", lambda: effect)
+    slot = _SoundSlot()
+    url = Mock()
+    url.toLocalFile.return_value = "/theme/click.wav"
+    slot.play("click", url)
+    effect.play.assert_called_once_with("/theme/click.wav")
+    effect.stop.reset_mock()
+    app.aboutToQuit.connect.call_args.args[0]()
+    effect.stop.assert_called_once_with()
+    assert slot._loaded_event is None
+
+
 def test_sound_slot_initializes_multimedia(monkeypatch: MonkeyPatch) -> None:
     effect = Mock()
     message = "Audio backend initialization"
@@ -35,8 +50,7 @@ def test_sound_slot_initializes_multimedia(monkeypatch: MonkeyPatch) -> None:
         qWarning(message)
         return effect
 
-    multimedia = SimpleNamespace(QSoundEffect=create_effect)
-    monkeypatch.setitem(sys.modules, "PySide6.QtMultimedia", multimedia)
+    monkeypatch.setattr(sound_manager, "MediaPlayer", create_effect)
     handler = Mock()
     previous_handler = qInstallMessageHandler(handler)
     try:
@@ -173,7 +187,7 @@ def test_sound_manager_reuses_slot_for_same_event() -> None:
 def test_sound_slot_does_not_restart_playing_effect() -> None:
     slot: Any = object.__new__(_SoundSlot)
     slot._effect = Mock()
-    slot._effect.isPlaying.return_value = True
+    slot._effect.is_playing.return_value = True
     slot._loaded_event = "navigate"
 
     slot.play("navigate", Mock())

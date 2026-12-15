@@ -3494,6 +3494,10 @@ def test_store_purchase_appears_after_one_refresh(
         "portprotonqt.main_window.get_steam_game_info_async",
         lambda title, url, callback: metadata.append(callback),
     )
+    monkeypatch.setattr(
+        "portprotonqt.main_window._queue_metadata_lookup",
+        lambda lookup, callback, _fallback: callback(lookup()),
+    )
     window = cast(Any, SimpleNamespace(
         _loading_games=False, launch_exe=None, _refresh_in_progress=False,
         searchEdit=MagicMock(), refreshButton=MagicMock(), _gamepad_tooltip_map={},
@@ -3501,7 +3505,10 @@ def test_store_purchase_appears_after_one_refresh(
         detail_page_manager=SimpleNamespace(_current_detail_source=None),
         game_library_manager=MagicMock(), tray_manager=None, _get_portproton_desktop_files=MagicMock(),
     ))
-    api = SimpleNamespace(load_library=lambda: library, load_installed=dict, is_game_installed=lambda *args: False)
+    api = SimpleNamespace(
+        load_library=lambda: library, load_installed=dict,
+        is_game_installed=lambda *args: False, get_launch_target=lambda *args: None,
+    )
     setattr(window, f"{store}_api", api)
     refresh = MagicMock()
     setattr(window, f"_refresh_{store}_library", refresh)

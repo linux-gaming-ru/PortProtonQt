@@ -23,6 +23,11 @@ BuildRequires:  gettext
 BuildRequires:  systemd-rpm-macros
 BuildRequires:  vulkan-loader-devel
 BuildRequires:  pkgconfig(sdl3)
+BuildRequires:  pkgconfig(libavformat)
+BuildRequires:  pkgconfig(libavcodec)
+BuildRequires:  pkgconfig(libavutil)
+BuildRequires:  pkgconfig(libswscale)
+BuildRequires:  pkgconfig(libswresample)
 BuildRequires:  pkgconfig(wayland-client)
 BuildRequires:  pkgconfig(x11)
 BuildRequires:  gcc
@@ -47,7 +52,6 @@ Requires:       python3-libarchive-c
 Requires:       perl-Image-ExifTool
 Requires:       qt6-qtsvg
 Requires:       qt6-qtimageformats
-Requires:       qt6-qtmultimedia
 Requires:       cabextract
 Requires:       gzip
 Requires:       unzip

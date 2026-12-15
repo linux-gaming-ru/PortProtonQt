@@ -1,7 +1,8 @@
 import os
 import re
+from functools import lru_cache
 from weakref import WeakKeyDictionary
-from PySide6.QtGui import QPen, QColor, QPixmap, QPainter, QPainterPath, QImageReader, QMovie, QBitmap
+from PySide6.QtGui import QPen, QColor, QPixmap, QPainter, QPainterPath, QImageIOHandler, QImageReader, QMovie, QBitmap
 from PySide6.QtCore import (
     Qt, QFile, QEvent, QByteArray, QEasingCurve, QPropertyAnimation, QSize, QObject, QTimer
 )
@@ -22,6 +23,7 @@ import threading
 downloader = Downloader()
 logger = get_logger(__name__)
 COVER_IMAGE_EXTENSIONS = (".png", ".apng", ".jpg", ".jpeg", ".gif", ".webp", ".jxl", ".svg")
+ANIMATED_COVER_EXTENSIONS = (".gif", ".webp", ".jxl", ".svg")
 DEFAULT_ANIMATION_DELAY_MS = 100
 REMOTE_COVER_DOWNLOAD_TIMEOUT = 15
 
@@ -30,15 +32,22 @@ image_load_queue = Queue()
 image_executor = ThreadPoolExecutor(max_workers=4)
 queue_lock = threading.Lock()
 
+@lru_cache(maxsize=512)
+def _is_animated_cover_cached(path: str, size: int, modified_ns: int) -> bool:
+    reader = QImageReader(path)
+    return reader.supportsAnimation() and reader.imageCount() != 1
+
+
 def is_animated_cover(path: str) -> bool:
     """Return True when path points to an animated cover image."""
     ext = os.path.splitext(path)[1].lower()
     if not path or ext not in COVER_IMAGE_EXTENSIONS:
         return False
-    if not QFile.exists(path):
+    try:
+        stat = os.stat(path)
+    except OSError:
         return False
-    reader = QImageReader(path)
-    return reader.supportsAnimation() and reader.imageCount() != 1
+    return _is_animated_cover_cached(path, stat.st_size, stat.st_mtime_ns)
 
 
 def _is_png_cover(path: str) -> bool:
@@ -400,6 +409,18 @@ def load_pixmap_async(
         current_theme_name = ui_config.get_theme()
         theme = theme_manager.current_theme_module or load_theme(current_theme_name)
 
+        def decode_cover(path: str) -> QPixmap:
+            reader = QImageReader(path)
+            if reader.format() != b"jpeg" or not reader.supportsOption(QImageIOHandler.ImageOption.ScaledSize):
+                return QPixmap(path)
+            original_size = reader.size()
+            target_size = original_size.scaled(QSize(width, height), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+            if target_size.isEmpty() or target_size == original_size or target_size.width() > original_size.width():
+                return QPixmap(path)
+            reader.setScaledSize(target_size)
+            image = reader.read()
+            return QPixmap(path) if image.isNull() else QPixmap.fromImage(image)
+
         def finish_with(pixmap: QPixmap):
             # Check if pixmap is valid before attempting to scale it
             if pixmap.isNull():
@@ -472,7 +493,7 @@ def load_pixmap_async(
                 if appid:
                     local_path = os.path.join(image_folder, f"{appid}.jpg")
                     if is_complete_download(local_path):
-                        pixmap = QPixmap(local_path)
+                        pixmap = decode_cover(local_path)
                         # Check if the pixmap loaded successfully
                         if pixmap.isNull():
                             logger.warning(f"Failed to load image from {local_path}, removing corrupted file")
@@ -509,7 +530,7 @@ def load_pixmap_async(
 
                 logger.debug("SGDB cover check: %s exists=%s", local_path, os.path.exists(local_path))
                 if is_complete_download(local_path):
-                    pixmap = QPixmap(local_path)
+                    pixmap = decode_cover(local_path)
                     # Check if the pixmap loaded successfully
                     if pixmap.isNull():
                         logger.warning(f"Failed to load image from {local_path}, removing corrupted file")
@@ -546,7 +567,7 @@ def load_pixmap_async(
                     filename = f"{app_name}{_get_cover_url_suffix(cover)}"
                 local_path = os.path.join(image_folder, filename)
                 if is_complete_download(local_path):
-                    pixmap = QPixmap(local_path)
+                    pixmap = decode_cover(local_path)
                     # Check if the pixmap loaded successfully
                     if pixmap.isNull():
                         logger.warning(f"Failed to load image from {local_path}, removing corrupted file")
@@ -574,7 +595,7 @@ def load_pixmap_async(
                 logger.error("Error processing remote image URL %s: %s", cover, str(e))
 
         if cover and QFile.exists(cover):
-            pixmap = QPixmap(cover)
+            pixmap = decode_cover(cover)
             # Check if the pixmap loaded successfully
             if pixmap.isNull():
                 logger.warning(f"Failed to load image from {cover}")

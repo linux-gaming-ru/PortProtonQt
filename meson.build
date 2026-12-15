@@ -40,6 +40,9 @@ pkgdatadir = pythondir / meson.project_name()
 cc = meson.get_compiler('c')
 sdl3_dep = dependency('sdl3', required: true)
 gamepad_sources = files('build-aux/src/gamepad_backend.c')
+media_sources = files('build-aux/src/media_backend.c')
+media_deps = [sdl3_dep, dependency('libavformat'), dependency('libavcodec', version: '>=59'),
+              dependency('libavutil'), dependency('libswscale'), dependency('libswresample')]
 keyboard_deps = [dependency('wayland-client'), dependency('x11')]
 keyboard_sources = files('build-aux/src/keyboard_backend.c')
 

@@ -201,8 +201,13 @@ def test_matched_steam_game_keeps_cover_when_app_details_fail(
     monkeypatch.setattr(api, "get_local_steam_cover", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(api, "get_weanticheatyet_info_async", lambda _name, cb: cb({}))
     monkeypatch.setattr(api, "_add_ppdb_info", lambda result, _name, cb: cb(result))
+    from PySide6.QtWidgets import QApplication
+    application = QApplication.instance() or QApplication([])
     results = []
     api.get_steam_game_info_async("GRAVEN", exec_line, results.append)
+    for _ in range(2):
+        assert api._METADATA_LOOKUPS.waitForDone(5000)
+        application.processEvents()
     assert len(results) == 1
     assert results[0]["appid"] == 1371690
     assert results[0]["steam_game"] == "true"
@@ -217,5 +222,7 @@ def test_matched_steam_game_keeps_cover_when_app_details_fail(
         patch.object(api, "search_app", side_effect=AssertionError("AppID searched again")),
     ):
         api.get_steam_game_info_async("GRAVEN", exec_line, results.append)
+        assert api._METADATA_LOOKUPS.waitForDone(5000)
+        application.processEvents()
     assert len(results) == 2
     assert results[1] == results[0]

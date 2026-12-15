@@ -164,7 +164,7 @@ jobs:
               install -y --disablerepo=fedora-cisco-openh264 \
                          git rpmdevtools meson ninja-build python3-devel \
                          systemd-rpm-macros vulkan-loader-devel redhat-rpm-config nodejs npm \
-                         gcc gettext 'pkgconfig(sdl3)' 'pkgconfig(wayland-client)' 'pkgconfig(x11)'
+                         gcc gettext 'pkgconfig(sdl3)' 'pkgconfig(libavformat)' 'pkgconfig(libavcodec)' 'pkgconfig(libavutil)' 'pkgconfig(libswscale)' 'pkgconfig(libswresample)' 'pkgconfig(wayland-client)' 'pkgconfig(x11)'
 
       - name: Setup rpmbuild environment
         run: |
@@ -318,7 +318,7 @@ jobs:
           fi
           nala update
           nala install -y build-essential debhelper dpkg-dev gettext git \
-                             libsdl3-dev libvulkan-dev meson ninja-build nodejs npm \
+                             libsdl3-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev meson ninja-build nodejs npm \
                              pkgconf python3
 
       - name: Checkout PR

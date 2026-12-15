@@ -2,11 +2,12 @@
 import os
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QResizeEvent, QWindow
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QPixmap, QResizeEvent, QWindow
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from portprotonqt.logger import get_logger
+from portprotonqt.native_media import MediaPlayer
 from portprotonqt.theme_manager import _find_theme_folder, _read_theme_parent_name
 
 logger = get_logger(__name__)
@@ -33,8 +34,7 @@ class BootAnimation(QWidget):
     finished = Signal()
 
     def __init__(self, theme: Any, video_path: str, parent: QWidget) -> None:
-        from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-        from PySide6.QtMultimediaWidgets import QVideoWidget
+        player = MediaPlayer(video=True)
 
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -42,16 +42,15 @@ class BootAnimation(QWidget):
         self._video_path = video_path
         self._stopped = False
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.video = QVideoWidget(self)
+        self.video = QLabel(self)
+        self.video.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.video.setScaledContents(True)
         self.video.hide()
-        self.sink = self.video.videoSink()
-        self.sink.videoSizeChanged.connect(self._resize_video)
-        self.audio = QAudioOutput(self)
-        self.player = QMediaPlayer(self)
-        self.player.setAudioOutput(self.audio)
-        self.player.setVideoOutput(self.video)
-        self.player.mediaStatusChanged.connect(self._media_status_changed)
-        self.player.errorOccurred.connect(self._playback_error)
+        self.player = player
+        self.frame_timer = QTimer(self)
+        self.frame_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.frame_timer.setInterval(theme.bootAnimationFrameIntervalMs)
+        self.frame_timer.timeout.connect(self._update_frame)
         self.timeout = QTimer(self)
         self.timeout.setSingleShot(True)
         self.timeout.setInterval(theme.bootAnimationTimeoutMs)
@@ -65,16 +64,20 @@ class BootAnimation(QWidget):
             app.installEventFilter(self)
         self.setFocus(Qt.FocusReason.OtherFocusReason)
         self.timeout.start()
-        self.player.setSource(QUrl.fromLocalFile(self._video_path))
-        if not self._stopped:
-            self.player.play()
+        try:
+            self.player.play(self._video_path, self.width(), self.height())
+            self.frame_timer.start()
+        except RuntimeError as error:
+            logger.warning("Boot video startup failed: %s", error)
+            self.finish()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
+        self.player.set_size(self.width(), self.height())
         self._resize_video()
 
     def _resize_video(self) -> None:
-        size = self.sink.videoSize()
+        size = self.video.pixmap().size()
         if self._stopped or size.isEmpty():
             return
         target = QRect(QPoint(), size.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio))
@@ -82,15 +85,21 @@ class BootAnimation(QWidget):
         self.video.setGeometry(target)
         self.video.show()
 
-    def _media_status_changed(self, status: object) -> None:
-        from PySide6.QtMultimedia import QMediaPlayer
-
-        if status == QMediaPlayer.MediaStatus.EndOfMedia:
+    def _update_frame(self) -> None:
+        if self._stopped:
+            return
+        try:
+            frame = self.player.frame()
+            if frame is not None:
+                resize = self.video.isHidden() or self.video.pixmap().size() != frame.size()
+                self.video.setPixmap(QPixmap.fromImage(frame))
+                if resize:
+                    self._resize_video()
+            elif not self.player.is_playing():
+                self.finish()
+        except RuntimeError as error:
+            logger.warning("Boot video playback failed: %s", error)
             self.finish()
-
-    def _playback_error(self, error: object, message: str) -> None:
-        logger.warning("Boot video playback failed: %s", message)
-        self.finish()
 
     def finish(self) -> None:
         if not self._stopped:
@@ -102,9 +111,8 @@ class BootAnimation(QWidget):
             return
         self._stopped = True
         self.timeout.stop()
+        self.frame_timer.stop()
         self.player.stop()
-        # Qt accepts None to detach the output; the PySide6 stub omits it.
-        self.player.setVideoOutput(None)  # pyright: ignore[reportArgumentType]
         self.video.hide()
         app = QApplication.instance()
         if app is not None:
