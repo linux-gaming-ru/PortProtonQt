@@ -1,6 +1,8 @@
 #include <SDL3/SDL.h>
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 #include <libswresample/swresample.h>
 #include <limits.h>
@@ -40,6 +42,8 @@ typedef struct {
     Player *player;
     AVFormatContext *format;
     AVCodecContext *video, *audio;
+    bool try_vaapi, vaapi_opened;
+    AVFrame *download;
     int vid, aid;
     struct SwsContext *scale;
     SwrContext *resample;
@@ -69,6 +73,33 @@ static bool play_wav(Player *p)
     return p->stream && SDL_PutAudioStreamData(p->stream, p->wav, p->length);
 }
 
+static enum AVPixelFormat video_format(AVCodecContext *ctx, const enum AVPixelFormat *formats)
+{
+    enum AVPixelFormat software = AV_PIX_FMT_NONE;
+    for (; *formats != AV_PIX_FMT_NONE; ++formats) {
+        if (*formats == AV_PIX_FMT_VAAPI && ctx->hw_device_ctx) return *formats;
+        const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(*formats);
+        if (software == AV_PIX_FMT_NONE && desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
+            software = *formats;
+    }
+    return software;
+}
+
+static bool open_vaapi(AVCodecContext *ctx, const AVCodec *codec)
+{
+    for (int i = 0; ; ++i) {
+        const AVCodecHWConfig *config = avcodec_get_hw_config(codec, i);
+        if (!config) return false;
+        if (config->device_type != AV_HWDEVICE_TYPE_VAAPI ||
+            !(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) continue;
+        AVDictionary *options = NULL;
+        av_dict_set(&options, "connection_type", "drm", 0);
+        int ret = av_hwdevice_ctx_create(&ctx->hw_device_ctx, AV_HWDEVICE_TYPE_VAAPI, NULL, options, 0);
+        av_dict_free(&options);
+        return ret >= 0;
+    }
+}
+
 static AVCodecContext *decoder(Movie *m, enum AVMediaType type, int *index)
 {
     const AVCodec *codec = NULL;
@@ -79,8 +110,16 @@ static AVCodecContext *decoder(Movie *m, enum AVMediaType type, int *index)
     ctx->pkt_timebase = m->format->streams[*index]->time_base;
     ctx->max_pixels = MAX_PIXELS;
     ctx->thread_count = codec->id == AV_CODEC_ID_APNG ? 1 : 2;
-    if (avcodec_parameters_to_context(ctx, m->format->streams[*index]->codecpar) < 0 ||
-        avcodec_open2(ctx, codec, NULL) < 0) avcodec_free_context(&ctx);
+    if (avcodec_parameters_to_context(ctx, m->format->streams[*index]->codecpar) < 0) {
+        avcodec_free_context(&ctx);
+        return NULL;
+    }
+    if (m->player && type == AVMEDIA_TYPE_VIDEO) {
+        ctx->get_format = video_format;
+        m->vaapi_opened = m->try_vaapi && open_vaapi(ctx, codec);
+        if (m->vaapi_opened) ctx->thread_count = 1;
+    }
+    if (avcodec_open2(ctx, codec, NULL) < 0) avcodec_free_context(&ctx);
     return ctx;
 }
 
@@ -324,6 +363,13 @@ static bool output_video(Movie *m, AVFrame *frame)
         ms = av_rescale_q(av_sat_sub64(pts, m->first_pts), base, (AVRational){1, 1000});
     }
     if (cancelled(p)) return false;
+    if (frame->format == AV_PIX_FMT_VAAPI) {
+        if (!m->download) m->download = av_frame_alloc();
+        if (!m->download) return false;
+        av_frame_unref(m->download);
+        if (av_hwframe_transfer_data(m->download, frame, 0) < 0) return false;
+        frame = m->download;
+    }
     int target_w, target_h;
     SDL_LockMutex(p->lock);
     target_w = p->target_width;
@@ -397,18 +443,33 @@ static bool read_movie(Movie *m, AVPacket *packet, AVFrame *frame)
 
 static bool play_movie(Player *p)
 {
-    Movie movie = {.player = p, .format = avformat_alloc_context(), .first_pts = AV_NOPTS_VALUE};
-    AVPacket *packet = av_packet_alloc();
-    AVFrame *frame = av_frame_alloc();
-    bool ok = read_movie(&movie, packet, frame) && start_clock(p);
-    av_packet_free(&packet);
-    av_frame_free(&frame);
-    sws_freeContext(movie.scale);
-    swr_free(&movie.resample);
-    avcodec_free_context(&movie.video);
-    avcodec_free_context(&movie.audio);
-    avformat_close_input(&movie.format);
-    return ok;
+    bool try_vaapi = p->lock != NULL;
+    for (;;) {
+        Movie movie = {.player = p, .format = avformat_alloc_context(),
+                       .first_pts = AV_NOPTS_VALUE, .try_vaapi = try_vaapi};
+        AVPacket *packet = av_packet_alloc();
+        AVFrame *frame = av_frame_alloc();
+        bool ok = read_movie(&movie, packet, frame) && start_clock(p);
+        av_packet_free(&packet);
+        av_frame_free(&frame);
+        av_frame_free(&movie.download);
+        sws_freeContext(movie.scale);
+        swr_free(&movie.resample);
+        avcodec_free_context(&movie.video);
+        avcodec_free_context(&movie.audio);
+        avformat_close_input(&movie.format);
+        if (ok || !movie.vaapi_opened || cancelled(p)) return ok;
+
+        // Restart once from the beginning so audio and video stay synchronized.
+        try_vaapi = false;
+        SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "VA-API playback failed, retrying in software");
+        SDL_LockMutex(p->lock);
+        p->started = false;
+        while (p->count) av_free(take_frame(p).pixels);
+        SDL_UnlockMutex(p->lock);
+        if (p->stream) SDL_DestroyAudioStream(p->stream);
+        p->stream = NULL;
+    }
 }
 
 static int SDLCALL run_player(void *data)

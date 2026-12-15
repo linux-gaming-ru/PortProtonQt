@@ -362,6 +362,28 @@ def test_shutdown_waits_for_steam_scan(application: QCoreApplication, monkeypatc
         release.set()
 
 
+def test_late_metadata_after_downloader_destruction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from shiboken6 import delete
+    from portprotonqt.steam_api import api
+
+    pending = []
+    owner = Downloader()
+    callback = MagicMock()
+    monkeypatch.setattr(api, "downloader", owner)
+    monkeypatch.setattr(api, "_METADATA_LOOKUPS", SimpleNamespace(start=pending.append))
+    cache = MagicMock()
+    cache.get_data_and_index_async.side_effect = lambda load, build, deliver, ttl: deliver(([], {}))
+    api._queue_metadata_lookup(lambda: "cover", callback, "")
+    api._queue_catalog_lookup(cache, MagicMock(), MagicMock(), callback)
+    assert len(pending) == 2
+    delete(owner)
+    for job in pending:
+        job()
+    QApplication.processEvents()
+    callback.assert_not_called()
+
+
 def test_shutdown_waits_for_active_artwork_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     from portprotonqt.steam_api import api
 

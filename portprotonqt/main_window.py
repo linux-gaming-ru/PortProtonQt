@@ -453,6 +453,7 @@ class MainWindow(
         self.egs_launch_cancelled = False
         self.launcher_process_only = False
         self.silent_launch_mode = False
+        self._explicit_exit = False
 
         # Central widget and main layout
         centralWidget = QWidget()
