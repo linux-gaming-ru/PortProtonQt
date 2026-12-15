@@ -1,16 +1,15 @@
 """Download cache completion and worker lifecycle regressions."""
 
 from collections.abc import Iterator
-from io import BytesIO
 from pathlib import Path
 import threading
 from typing import Any, cast
 from unittest.mock import MagicMock
 
-from PIL import Image
 import pytest
 from requests.exceptions import ConnectionError, ReadTimeout
-from PySide6.QtCore import QCoreApplication, QThread
+from PySide6.QtCore import QByteArray, QBuffer, QCoreApplication, QIODevice, QThread
+from PySide6.QtGui import QImage, QImageWriter
 from PySide6.QtWidgets import QApplication
 
 from portprotonqt.downloader import Downloader
@@ -32,9 +31,12 @@ def test_truncated_cached_cover_is_redownloaded(
 ) -> None:
     url = "https://example.com/cover.jpg"
     target = tmp_path / "cover.jpg"
-    buffer = BytesIO()
-    Image.new("RGB", (32, 32)).save(buffer, format="JPEG")
-    jpeg = buffer.getvalue()
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    image = QImage(32, 32, QImage.Format.Format_RGB32)
+    image.fill(0)
+    assert QImageWriter(buffer, QByteArray(b"JPEG")).write(image)
+    jpeg = bytes(buffer.data().data())
     truncated = jpeg[:-30]
     target.write_bytes(truncated)
     response = MagicMock()

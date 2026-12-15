@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
-from PIL import Image
+from PySide6.QtCore import QByteArray, QBuffer, QIODevice, Qt
+from PySide6.QtGui import QImage, QImageWriter
 from pytest import MonkeyPatch, raises, mark
 
 import portprotonqt.game_card as game_card_module
@@ -29,6 +30,10 @@ class FakePixmap:
         self.path = path
         self._width = 0
         self._height = 0
+
+    @classmethod
+    def fromImage(cls, path: str) -> "FakePixmap":
+        return cls(path)
 
     def load(self, path: str) -> None:
         self.path = path
@@ -66,10 +71,12 @@ def test_exe_icon_cache_path_uses_shared_directory(
 
 
 def _make_png_bytes(width: int = 16, height: int = 16) -> bytes:
-    img = Image.new("RGBA", (width, height), (255, 0, 0, 255))
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
+    img = QImage(width, height, QImage.Format.Format_RGBA8888)
+    img.fill(Qt.GlobalColor.red)
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert QImageWriter(buf, QByteArray(b"PNG")).write(img)
+    return bytes(buf.data().data())
 
 
 def _make_group_icon_data(entries: list[tuple[int, int, int, int, int]] | None = None) -> bytes:
@@ -323,17 +330,17 @@ class TestIconDataToImage:
         png_data = _make_png_bytes(16, 16)
         result = ext._icon_data_to_image(png_data)
         assert result is not None
-        img = Image.open(result)
-        assert img.size == (THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+        img = QImage.fromData(result.getvalue())
+        assert (img.width(), img.height()) == (THUMBNAIL_SIZE, THUMBNAIL_SIZE)
 
     def test_dib_icon_32bit(self):
         ext = IconExtractor("/dev/null")
         dib = _make_dib_icon(16, 16, 32)
         result = ext._icon_data_to_image(dib)
         assert result is not None
-        img = Image.open(result)
-        assert img.size == (THUMBNAIL_SIZE, THUMBNAIL_SIZE)
-        assert img.mode == "RGBA"
+        img = QImage.fromData(result.getvalue())
+        assert (img.width(), img.height()) == (THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+        assert img.hasAlphaChannel() and img.depth() == 32
 
     def test_dib_icon_8bit(self):
         ext = IconExtractor("/dev/null")
@@ -387,7 +394,7 @@ class TestDecodeDibIcon:
         dib = _make_dib_icon(16, 16, 32)
         img = ext._decode_dib_icon(dib)
         assert img is not None
-        assert img.size == (16, 8)
+        assert (img.width(), img.height()) == (16, 8)
 
     def test_valid_8bit_icon(self):
         ext = IconExtractor("/dev/null")
@@ -501,8 +508,8 @@ class TestGenerateThumbnail:
             result = generate_thumbnail(str(f), str(out))
             assert result is True
             assert out.exists()
-            img = Image.open(str(out))
-            assert img.size == (THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+            img = QImage(str(out))
+            assert (img.width(), img.height()) == (THUMBNAIL_SIZE, THUMBNAIL_SIZE)
 
     def test_uses_executable_from_neighboring_batch(self, tmp_path):
         launcher = tmp_path / "GameLauncher.exe"
@@ -536,8 +543,8 @@ class TestGenerateThumbnail:
         with patch.object(IconExtractor, "get_icon", return_value=io.BytesIO(png_data)):
             result = generate_thumbnail(str(f), str(out), size=64, force_resize=True)
             assert result is True
-            img = Image.open(str(out))
-            assert img.size == (64, 64)
+            img = QImage(str(out))
+            assert (img.width(), img.height()) == (64, 64)
 
     def test_no_resize_when_same_size(self, tmp_path):
         f = tmp_path / "game.exe"
@@ -641,6 +648,7 @@ def test_remote_cover_replaces_immediate_exe_fallback_only_on_success(
     monkeypatch.setattr("portprotonqt.icon_extractor.CACHE_DIR", tmp_path / "cache" / "PortProtonQt")
     monkeypatch.setattr(image_utils, "CACHE_DIR", tmp_path / "cache" / "PortProtonQt")
     monkeypatch.setattr(image_utils, "QPixmap", FakePixmap)
+    monkeypatch.setattr(image_utils, "load_image", lambda path: path)
     monkeypatch.setattr(image_utils.image_executor, "submit", lambda callback: callback())
     monkeypatch.setattr(image_utils, "downloader", SimpleNamespace(download_async=defer_download))
     monkeypatch.setattr(image_utils.ui_config, "get_theme", lambda: "standart")
@@ -697,19 +705,18 @@ def test_appimage_icon_extraction(tmp_path: Path, elf_class: int, endian: str, s
     source = tmp_path / "game.AppImage"
     source.write_bytes(header + b"hsqs")
     output = tmp_path / "icon.png"
-    icon = io.BytesIO()
-    Image.new("RGBA", (16, 16), "red").save(icon, "PNG")
+    icon = _make_png_bytes()
     payload = (b'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">'
-               b'<rect width="16" height="16" fill="red"/></svg>') if svg else icon.getvalue()
+               b'<rect width="16" height="16" fill="red"/></svg>') if svg else icon
     with patch("portprotonqt.icon_extractor.subprocess.run", return_value=SimpleNamespace(stdout=payload)) as run:
         assert generate_thumbnail(str(source), str(output))
     run.assert_called_once_with(
         ["unsquashfs", "-cat", "-o", "64", str(source), ".DirIcon"],
         capture_output=True, check=True, timeout=APPIMAGE_EXTRACT_TIMEOUT,
     )
-    with Image.open(output) as image:
-        assert image.size == (128, 128)
-        assert image.convert("RGBA").getpixel((64, 64)) == (255, 0, 0, 255)
+    image = QImage(str(output))
+    assert (image.width(), image.height()) == (128, 128)
+    assert image.pixelColor(64, 64).getRgb() == (255, 0, 0, 255)
 
 
 def test_appimage_icon_missing_tool(tmp_path: Path) -> None:
@@ -739,13 +746,12 @@ def test_dwarfs_icon_symlink(tmp_path: Path, target: str) -> None:
         member.type = tarfile.SYMTYPE
         member.linkname = target
         archive.addfile(member)
-    icon = io.BytesIO()
-    Image.new("RGBA", (16, 16), "red").save(icon, "PNG")
+    icon = _make_png_bytes()
     icon_archive = io.BytesIO()
     with tarfile.open(fileobj=icon_archive, mode="w") as archive:
         member = tarfile.TarInfo("icon.png")
-        member.size = len(icon.getvalue())
-        archive.addfile(member, io.BytesIO(icon.getvalue()))
+        member.size = len(icon)
+        archive.addfile(member, io.BytesIO(icon))
     results = [SimpleNamespace(stdout=data.getvalue()) for data in (link_archive, icon_archive)]
     with patch("portprotonqt.icon_extractor.subprocess.run", side_effect=results) as run:
         assert generate_thumbnail(str(source), str(tmp_path / "icon.png")) is (target == "icon.png")

@@ -25,6 +25,8 @@ BuildRequires:  pkgconfig(libavcodec)
 BuildRequires:  pkgconfig(libavutil)
 BuildRequires:  pkgconfig(libswscale)
 BuildRequires:  pkgconfig(libswresample)
+BuildRequires:  pkgconfig(libwebpdemux)
+BuildRequires:  pkgconfig(libjxl)
 BuildRequires:  pkgconfig(wayland-client)
 BuildRequires:  pkgconfig(x11)
 BuildRequires:  gcc
@@ -42,13 +44,10 @@ Requires:       python3-requests
 Requires:       python3-tqdm
 Requires:       python3-vdf
 Requires:       python3-pefile
-Requires:       python3-pillow
-Requires:       python3-pillow-qt
 Requires:       python3-rapidfuzz
 Requires:       python3-libarchive-c
 Requires:       perl-Image-ExifTool
 Requires:       qt6-qtsvg
-Requires:       qt6-qtimageformats
 Requires:       cabextract
 Requires:       gzip
 Requires:       unzip

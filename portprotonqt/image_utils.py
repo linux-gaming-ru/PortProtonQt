@@ -8,7 +8,8 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QGraphicsItem, QToolButton, QFrame, QLabel, QGraphicsScene, QHBoxLayout, QWidget, QGraphicsView, QVBoxLayout, QSizePolicy
 from PySide6.QtWidgets import QSpacerItem, QGraphicsPixmapItem, QDialog, QApplication
-from PIL import Image, ImageQt, ImageSequence
+from PySide6.QtGui import QImage
+from portprotonqt.native_media import MediaImage, image_format, load_image
 from portprotonqt.config import CACHE_DIR, ui_config
 from portprotonqt.theme_manager import ThemeManager, load_theme
 from portprotonqt.downloader import Downloader, is_complete_download
@@ -23,7 +24,7 @@ import threading
 downloader = Downloader()
 logger = get_logger(__name__)
 COVER_IMAGE_EXTENSIONS = (".png", ".apng", ".jpg", ".jpeg", ".gif", ".webp", ".jxl", ".svg")
-ANIMATED_COVER_EXTENSIONS = (".gif", ".webp", ".jxl", ".svg")
+ANIMATED_COVER_EXTENSIONS = (".png", ".apng", ".gif", ".webp", ".jxl", ".svg")
 DEFAULT_ANIMATION_DELAY_MS = 100
 REMOTE_COVER_DOWNLOAD_TIMEOUT = 15
 
@@ -33,26 +34,46 @@ image_executor = ThreadPoolExecutor(max_workers=4)
 queue_lock = threading.Lock()
 
 @lru_cache(maxsize=512)
-def _is_animated_cover_cached(path: str, size: int, modified_ns: int) -> bool:
+def _animation_format(path: str, size: int, modified_ns: int) -> str:
+    with open(path, "rb") as stream:
+        header = stream.read(21)
+        kind = image_format(header)
+        if kind == "webp":
+            animation_flag = 0x02
+            return kind if len(header) == 21 and header[12:16] == b"VP8X" and header[20] & animation_flag else ""
+        if kind in ("gif", "jxl"):
+            reader = MediaImage(path, kind)
+            try:
+                return kind if reader.animated else ""
+            finally:
+                reader.close()
+        if header.startswith(b"\x89PNG\r\n\x1a\n"):
+            stream.seek(8)
+            while stream.tell() < size:
+                chunk = stream.read(8)
+                if len(chunk) != 8 or chunk[4:] in (b"IDAT", b"IEND"):
+                    return ""
+                if chunk[4:] == b"acTL":
+                    return "apng" if int.from_bytes(stream.read(4), "big") > 1 else ""
+                stream.seek(int.from_bytes(chunk[:4], "big") + 4, os.SEEK_CUR)
+            return ""
     reader = QImageReader(path)
-    return reader.supportsAnimation() and reader.imageCount() != 1
+    return "qt" if reader.supportsAnimation() and reader.imageCount() != 1 else ""
+
+
+def _cover_format(path: str) -> str:
+    if not path or os.path.splitext(path)[1].lower() not in COVER_IMAGE_EXTENSIONS:
+        return ""
+    try:
+        stat = os.stat(path)
+        return _animation_format(path, stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return ""
 
 
 def is_animated_cover(path: str) -> bool:
     """Return True when path points to an animated cover image."""
-    ext = os.path.splitext(path)[1].lower()
-    if not path or ext not in COVER_IMAGE_EXTENSIONS:
-        return False
-    try:
-        stat = os.stat(path)
-    except OSError:
-        return False
-    return _is_animated_cover_cached(path, stat.st_size, stat.st_mtime_ns)
-
-
-def _is_png_cover(path: str) -> bool:
-    reader = QImageReader(path)
-    return bytes(reader.format().data()).decode("ascii", "ignore").lower() == "png"
+    return bool(_cover_format(path))
 
 
 def _set_cover_mask(label: QLabel, width: int, height: int, radius: int) -> None:
@@ -70,7 +91,7 @@ def _set_cover_mask(label: QLabel, width: int, height: int, radius: int) -> None
     label.setMask(mask)
 
 
-class _PillowAnimatedCover(QObject):
+class _MediaAnimatedCover(QObject):
     def __init__(self, label: QLabel, path: str, width: int, height: int, radius: int) -> None:
         super().__init__(label)
         self.label = label
@@ -78,9 +99,8 @@ class _PillowAnimatedCover(QObject):
         self.width = width
         self.height = height
         self.radius = radius
-        self.image: Image.Image | None = None
-        self.image_iterator = None
-        self.current_frame: Image.Image | None = None
+        self.image: MediaImage | None = None
+        self.current_frame: QImage | None = None
         self.paused = False
         self.suspended = False
         self.timer = QTimer(self)
@@ -92,6 +112,8 @@ class _PillowAnimatedCover(QObject):
         if not self._open_image():
             return False
         delay = self._apply_next_frame()
+        if self.current_frame is None:
+            return False
         self.set_paused(not self.label.isVisible())
         if not self.paused:
             self.timer.start(delay)
@@ -105,7 +127,7 @@ class _PillowAnimatedCover(QObject):
         self.height = height
         _set_cover_mask(self.label, width, height, self.radius)
         if self.current_frame is not None:
-            pixmap, _delay = self._convert_frame(self.current_frame)
+            pixmap = self._convert_frame(self.current_frame)
             if not pixmap.isNull():
                 self.label.setPixmap(pixmap)
 
@@ -122,7 +144,7 @@ class _PillowAnimatedCover(QObject):
             return
         if self.suspended:
             return
-        if self.image_iterator is None and not self._open_image():
+        if self.image is None and not self._open_image():
             return
         self.timer.start(self._apply_next_frame())
 
@@ -160,35 +182,23 @@ class _PillowAnimatedCover(QObject):
     def _open_image(self) -> bool:
         self._close_image()
         try:
-            image = Image.open(self.path)
-            if not getattr(image, "is_animated", False) or getattr(image, "n_frames", 1) == 1:
-                image.close()
-                return False
-            self.image = image
-            self.image_iterator = ImageSequence.Iterator(image)
+            self.image = MediaImage(self.path, _cover_format(self.path))
             return True
         except OSError as e:
             logger.warning("Failed to load animated cover from %s: %s", self.path, e)
             return False
 
     def _close_image(self) -> None:
-        if self.current_frame is not None:
-            self.current_frame.close()
-            self.current_frame = None
+        self.current_frame = None
         if self.image is not None:
             self.image.close()
             self.image = None
-        self.image_iterator = None
 
-    def _convert_frame(self, frame: Image.Image) -> tuple[QPixmap, int]:
-        duration = int(frame.info.get("duration", DEFAULT_ANIMATION_DELAY_MS))
-        image = frame.convert("RGBA").resize(
-            (max(self.width, 1), max(self.height, 1)),
-            Image.Resampling.BILINEAR,
-        )
-        pixmap = QPixmap.fromImage(ImageQt.toqimage(image))
-        image.close()
-        return pixmap, duration
+    def _convert_frame(self, frame: QImage) -> QPixmap:
+        return QPixmap.fromImage(frame.scaled(
+            max(self.width, 1), max(self.height, 1),
+            Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation,
+        ))
 
     def _show_next_frame(self) -> None:
         if self.suspended:
@@ -196,43 +206,39 @@ class _PillowAnimatedCover(QObject):
         if self.paused or not self.label.isVisible():
             self.set_paused(True)
             return
-        if self.image_iterator is None:
+        if self.image is None:
             return
         delay = self._apply_next_frame()
         self.timer.start(delay)
 
     def _apply_next_frame(self) -> int:
-        if self.image_iterator is None:
+        if self.image is None:
             return DEFAULT_ANIMATION_DELAY_MS
-        try:
-            frame = next(self.image_iterator)
-        except StopIteration:
-            if not self._open_image() or self.image_iterator is None:
-                return DEFAULT_ANIMATION_DELAY_MS
-            frame = next(self.image_iterator)
-        if self.current_frame is not None:
-            self.current_frame.close()
-        self.current_frame = frame.copy()
-        pixmap, delay = self._convert_frame(self.current_frame)
+        frame = self.image.frame()
+        if frame is None and self.current_frame is not None and self._open_image() and self.image:
+            frame = self.image.frame()
+        if frame is None:
+            self._close_image()
+            return DEFAULT_ANIMATION_DELAY_MS
+        self.current_frame, delay = frame
+        pixmap = self._convert_frame(self.current_frame)
         if not pixmap.isNull():
             self.label.setPixmap(pixmap)
-        return delay
+        return delay if delay > 0 else DEFAULT_ANIMATION_DELAY_MS
 
 
-_animated_cover_movies: WeakKeyDictionary[QLabel, QMovie | _PillowAnimatedCover] = WeakKeyDictionary()
+_animated_cover_movies: WeakKeyDictionary[QLabel, QMovie | _MediaAnimatedCover] = WeakKeyDictionary()
 _animated_cover_radii: WeakKeyDictionary[QLabel, int] = WeakKeyDictionary()
 
 
 def set_animated_cover(label: QLabel, path: str, width: int, height: int, radius: int = 0) -> bool:
     """Set animated cover movie on QLabel."""
     cleanup_animated_cover(label)
-    ext = os.path.splitext(path)[1].lower()
-    if not path or ext not in COVER_IMAGE_EXTENSIONS:
+    kind = _cover_format(path)
+    if not kind:
         return False
-    if not QFile.exists(path):
-        return False
-    if ext in (".png", ".apng") and _is_png_cover(path):
-        animation = _PillowAnimatedCover(label, path, width, height, radius)
+    if kind != "qt":
+        animation = _MediaAnimatedCover(label, path, width, height, radius)
         if not animation.start():
             label.removeEventFilter(animation)
             animation.deleteLater()
@@ -241,8 +247,6 @@ def set_animated_cover(label: QLabel, path: str, width: int, height: int, radius
         _animated_cover_movies[label] = animation
         _animated_cover_radii[label] = radius
         return True
-    if not is_animated_cover(path):
-        return False
     movie = QMovie(path, QByteArray(), label)
     if not movie.isValid():
         logger.warning("Failed to load animated cover from %s", path)
@@ -264,10 +268,7 @@ def cleanup_animated_cover(label: QLabel) -> None:
     if movie is None:
         return
     try:
-        if isinstance(movie, _PillowAnimatedCover):
-            movie.stop()
-        else:
-            movie.stop()
+        movie.stop()
         label.clear()
         label.clearMask()
         movie.deleteLater()
@@ -281,7 +282,7 @@ def set_animated_cover_paused(label: QLabel, paused: bool) -> None:
     if movie is None:
         return
     try:
-        if isinstance(movie, _PillowAnimatedCover):
+        if isinstance(movie, _MediaAnimatedCover):
             movie.set_paused(paused)
             return
         if paused:
@@ -300,7 +301,7 @@ def set_animated_cover_suspended(label: QLabel, suspended: bool) -> None:
     if movie is None:
         return
     try:
-        if isinstance(movie, _PillowAnimatedCover):
+        if isinstance(movie, _MediaAnimatedCover):
             movie.set_suspended(suspended)
             return
         if suspended:
@@ -332,7 +333,7 @@ def update_animated_cover_size(label: QLabel, width: int, height: int, radius: i
     movie = _animated_cover_movies.get(label)
     if movie is not None:
         _animated_cover_radii[label] = radius
-        if isinstance(movie, _PillowAnimatedCover):
+        if isinstance(movie, _MediaAnimatedCover):
             movie.radius = radius
             movie.set_scaled_size(width, height)
             return
@@ -345,7 +346,7 @@ def get_animated_cover_pixmap(label: QLabel) -> QPixmap | None:
     movie = _animated_cover_movies.get(label)
     if movie is None:
         return label.pixmap()
-    if isinstance(movie, _PillowAnimatedCover):
+    if isinstance(movie, _MediaAnimatedCover):
         return label.pixmap()
     pixmap = movie.currentPixmap()
     if pixmap.isNull() and movie.jumpToFrame(0):
@@ -353,7 +354,7 @@ def get_animated_cover_pixmap(label: QLabel) -> QPixmap | None:
     return None if pixmap.isNull() else pixmap
 
 
-def get_animated_cover_movie(label: QLabel) -> QMovie | _PillowAnimatedCover | None:
+def get_animated_cover_movie(label: QLabel) -> QMovie | _MediaAnimatedCover | None:
     """Return animated cover movie for QLabel."""
     return _animated_cover_movies.get(label)
 
@@ -412,14 +413,14 @@ def load_pixmap_async(
         def decode_cover(path: str) -> QPixmap:
             reader = QImageReader(path)
             if reader.format() != b"jpeg" or not reader.supportsOption(QImageIOHandler.ImageOption.ScaledSize):
-                return QPixmap(path)
+                return QPixmap.fromImage(load_image(path))
             original_size = reader.size()
             target_size = original_size.scaled(QSize(width, height), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
             if target_size.isEmpty() or target_size == original_size or target_size.width() > original_size.width():
-                return QPixmap(path)
+                return QPixmap.fromImage(load_image(path))
             reader.setScaledSize(target_size)
             image = reader.read()
-            return QPixmap(path) if image.isNull() else QPixmap.fromImage(image)
+            return QPixmap.fromImage(load_image(path)) if image.isNull() else QPixmap.fromImage(image)
 
         def finish_with(pixmap: QPixmap):
             # Check if pixmap is valid before attempting to scale it
@@ -442,7 +443,7 @@ def load_pixmap_async(
         def load_fallback_pixmap() -> QPixmap:
             pixmap = QPixmap()
             if fallback_cover and QFile.exists(fallback_cover):
-                pixmap.load(fallback_cover)
+                pixmap = QPixmap.fromImage(load_image(fallback_cover))
                 if not pixmap.isNull():
                     return pixmap
                 logger.warning(f"Failed to load fallback image from {fallback_cover}")
@@ -476,7 +477,7 @@ def load_pixmap_async(
                 os.makedirs(os.path.dirname(icon_path), exist_ok=True)
                 if not generate_thumbnail(fallback_exe, icon_path, size=128):
                     return pixmap
-            pixmap.load(icon_path)
+            pixmap = QPixmap.fromImage(load_image(icon_path))
             return pixmap
 
         image_folder = str(CACHE_DIR / "images")
@@ -505,7 +506,7 @@ def load_pixmap_async(
                     def on_downloaded(result: str | None):
                         pixmap = QPixmap()
                         if result and os.path.exists(result):
-                            pixmap.load(result)
+                            pixmap = QPixmap.fromImage(load_image(result))
                         if pixmap.isNull():
                             return
                         finish_with(pixmap)
@@ -543,7 +544,7 @@ def load_pixmap_async(
                 def on_downloaded(result: str | None):
                     pixmap = QPixmap()
                     if result and os.path.exists(result):
-                        pixmap.load(result)
+                        pixmap = QPixmap.fromImage(load_image(result))
                     if pixmap.isNull():
                         return
                     finish_with(pixmap)
@@ -579,7 +580,7 @@ def load_pixmap_async(
                 def on_downloaded(result: str | None):
                     pixmap = QPixmap()
                     if result and os.path.exists(result):
-                        pixmap.load(result)
+                        pixmap = QPixmap.fromImage(load_image(result))
                     if pixmap.isNull():
                         return
                     finish_with(pixmap)

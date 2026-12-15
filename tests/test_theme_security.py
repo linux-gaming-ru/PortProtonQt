@@ -455,7 +455,31 @@ class TestSoundSafety:
         sound.write_bytes(b"not audio")
         assert not is_safe_sound_file(str(sound))
 
-    def test_rejects_non_wav_extension(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("tag", [b"", b"ID3\x04\0\0\0\0\0\x03abc"])
+    def test_accepts_mp3_frames(self, tmp_path: Path, tag: bytes) -> None:
+        sound = tmp_path / "click.mp3"
+        sound.write_bytes(tag + b"\xff\xfb\xe0\x64" + bytes(32))
+        assert is_safe_sound_file(str(sound))
+        assert check_theme_directory_safety(str(tmp_path))
+
+    @pytest.mark.parametrize("data", [b"ID3", b"ID3\x04\0\0\0\0\0\x7f", b"\xff\xf1\x50\x80", b"RIFF\0\0\0\0WAVE"])
+    def test_rejects_disguised_mp3(self, tmp_path: Path, data: bytes) -> None:
+        sound = tmp_path / "click.mp3"
+        sound.write_bytes(data)
+        assert not is_safe_sound_file(str(sound))
+        assert not check_theme_directory_safety(str(tmp_path))
+
+    @pytest.mark.parametrize("packet", [b"\x01vorbis", b"OpusHead"])
+    def test_ogg_audio_packets(self, tmp_path: Path, packet: bytes) -> None:
+        sound = tmp_path / "click.ogg"
+        page = b"OggS\0\x02" + bytes(20) + b"\x01\x08"
+        sound.write_bytes(page + packet.ljust(8, b"\0"))
+        assert is_safe_sound_file(str(sound))
+        assert check_theme_directory_safety(str(tmp_path))
+        sound.write_bytes(page + b"\x80theora\0")
+        assert not check_theme_directory_safety(str(tmp_path))
+
+    def test_rejects_invalid_ogg_header(self, tmp_path: Path) -> None:
         sound = tmp_path / "sound.ogg"
         sound.write_bytes(b"OggS" + b"\x00" * 32)
         assert not is_safe_sound_file(str(sound))

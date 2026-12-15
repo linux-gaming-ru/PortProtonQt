@@ -17,11 +17,12 @@ import requests
 import vdf
 import websocket
 
-from PySide6.QtGui import QIcon, QImageReader
+from PySide6.QtGui import QIcon, QImageReader, QPixmap
 from PySide6.QtCore import QStandardPaths
 
 from portprotonqt.config.portproton import get_custom_icon_path, parse_desktop_entry
 from portprotonqt.logger import get_logger
+from portprotonqt.native_media import load_image
 from portprotonqt.downloader import Downloader
 from portprotonqt.icon_extractor import generate_thumbnail
 from portprotonqt.config import (
@@ -233,11 +234,14 @@ def _resolve_desktop_icon(source: str) -> QIcon:
     if not source:
         return QIcon()
     if os.path.isfile(source):
+        if source.lower().endswith((".webp", ".jxl", ".gif")):
+            return QIcon(QPixmap.fromImage(load_image(source)))
         return QIcon(source)
     icon = QIcon.fromTheme(source)
     if not icon.isNull() or os.path.basename(source) != source:
         return icon
     formats = {bytes(value.data()).decode("ascii") for value in QImageReader.supportedImageFormats()}
+    formats.update(("webp", "jxl", "gif"))
     filename = glob.escape(source)
     if Path(source).suffix.lstrip(".").lower() not in formats:
         filename += ".*"
@@ -249,7 +253,10 @@ def _resolve_desktop_icon(source: str) -> QIcon:
             for path in sorted(Path(root).glob(pattern)):
                 if not path.is_file() or path.suffix.lstrip(".").lower() not in formats:
                     continue
-                icon = QIcon(str(path))
+                if path.suffix.lower() in (".webp", ".jxl", ".gif"):
+                    icon = QIcon(QPixmap.fromImage(load_image(str(path))))
+                else:
+                    icon = QIcon(str(path))
                 if not icon.isNull():
                     return icon
     return QIcon()

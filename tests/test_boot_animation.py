@@ -29,6 +29,12 @@ def test_theme_video_lookup(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     parent_video = parent / "bootanimation.mp4"
     parent_video.write_bytes(b"video")
     assert boot.find_boot_video("child") == str(parent_video)
+    for extension in ("m4v", "mkv", "avi", "webm"):
+        alternative = child / f"bootanimation.{extension}"
+        alternative.write_bytes(b"video")
+        assert boot.find_boot_video("child") == str(alternative)
+        alternative.unlink()
+    (child / "bootanimation.webm").write_bytes(b"video")
     child_video = child / "bootanimation.mp4"
     child_video.write_bytes(b"video")
     assert boot.find_boot_video("child") == str(child_video)

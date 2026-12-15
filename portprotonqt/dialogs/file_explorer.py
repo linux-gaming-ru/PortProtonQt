@@ -4,7 +4,7 @@ import os
 import tempfile
 from collections.abc import Callable
 from typing import cast, TYPE_CHECKING
-from PIL import Image, ImageQt
+from portprotonqt.native_media import load_image
 from PySide6.QtGui import QPixmap, QIcon, QImage, QImageReader
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
@@ -93,18 +93,11 @@ class FileExplorer(DraggableDialog):
             image = reader.read()
             if not image.isNull():
                 return image
-            return self._load_pillow_image()
-
-        def _load_pillow_image(self) -> QImage:
-            try:
-                with Image.open(self.file_path) as image:
-                    image.seek(0)
-                    image.thumbnail((self.size, self.size), Image.Resampling.LANCZOS)
-                    qimage = ImageQt.toqimage(image.convert("RGBA"))
-                    return qimage.copy()
-            except (OSError, ValueError) as e:
-                logger.warning("Failed to load image: %s: %s", self.file_path, e)
-                return QImage()
+            image = load_image(self.file_path)
+            if image.isNull():
+                return image
+            return image.scaled(self._scaled_size(image.width(), image.height()),
+                                Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
         @Slot()
         def run(self):

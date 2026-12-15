@@ -11,8 +11,8 @@ from functools import lru_cache
 from typing import TypeVar
 
 import orjson
-from PIL import Image, UnidentifiedImageError
-from PySide6.QtCore import QThread, QThreadPool
+from PySide6.QtCore import QThread, QThreadPool, Qt
+from portprotonqt.native_media import load_image
 
 from portprotonqt.logger import get_logger
 from portprotonqt.downloader import Downloader
@@ -178,17 +178,19 @@ def _get_icon_theme_dir() -> str:
 
 def _install_client_icon(icon_path: str, icon_name: str) -> str:
     try:
-        with Image.open(icon_path) as image:
-            source_image = image.convert("RGBA")
-            theme_dir = _get_icon_theme_dir()
-            for size in STEAM_CLIENT_ICON_SIZES:
-                icon_dir = os.path.join(theme_dir, f"{size}x{size}", "apps")
-                os.makedirs(icon_dir, exist_ok=True)
-                png_path = os.path.join(icon_dir, f"{icon_name}.png")
-                resized = source_image.resize((size, size), Image.Resampling.LANCZOS)
-                resized.save(png_path, "PNG")
+        image = load_image(icon_path)
+        if image.isNull():
+            raise OSError("Invalid icon")
+        theme_dir = _get_icon_theme_dir()
+        for size in STEAM_CLIENT_ICON_SIZES:
+            icon_dir = os.path.join(theme_dir, f"{size}x{size}", "apps")
+            os.makedirs(icon_dir, exist_ok=True)
+            png_path = os.path.join(icon_dir, f"{icon_name}.png")
+            resized = image.scaled(size, size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            if not resized.save(png_path):
+                raise OSError(f"Cannot save {png_path}")
         return icon_name
-    except (OSError, UnidentifiedImageError) as e:
+    except OSError as e:
         logger.warning("Failed to convert Steam icon %s: %s", icon_path, e)
         return ""
 

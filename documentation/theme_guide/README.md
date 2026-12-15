@@ -962,8 +962,8 @@ When no `ICON_COLORS` entry matches an `AutoSizeButton` state, the button falls 
 
 ## Boot animation (optional)
 
-Place `bootanimation.mp4` beside the theme's `styles.py`; missing videos are
-inherited from parent themes. It plays with audio inside the main window only
+Place `bootanimation.<extension>` beside the theme's `styles.py`. FFmpeg detects the container from the file contents.
+Within a theme `bootanimation.mp4` takes priority, followed by other names in alphabetical order. Missing videos are inherited from parent themes. It plays with audio inside the main window only
 in fullscreen, including the automatic transition when a gamepad is connected.
 Minimized and windowed launches skip it, including windowed ppqtos.
 The “Disable Boot Animation” checkbox in settings disables playback.
@@ -983,9 +983,9 @@ BOOT_ANIMATION_STYLE = f"BootAnimation {{ background: {color_boot_animation}; }}
 ```
 
 Keep the `BootAnimation` selector to target the boot page without styling the
-video widget or the rest of the window. This does not change pixels in the MP4.
+video widget or the rest of the window. This does not change the video frames.
 
-Video specifications: MP4 container, H.264 video, optional AAC audio;
+Recommended formats: MP4 (H.264, AAC) or WebM (VP9, Opus), with optional audio;
 1920×1080 or 1280×800, 30 or 60 FPS. Recommended duration: 3–5 seconds;
 the default playback timeout is 30 seconds. Aspect ratio is preserved.
 
@@ -1005,7 +1005,7 @@ Place UI sound effects in the theme's `sounds/` directory. File names must match
 | `gamepad_connect` | Connecting a gamepad |
 | `gamepad_off` | Disconnecting a gamepad |
 
-Use uncompressed PCM WAV files, for example `sounds/navigate.wav`. Other audio formats are not supported.
+Use PCM WAV, MP3, or OGG (Vorbis or Opus), for example `sounds/navigate.ogg`. If a theme provides multiple versions of the same event, the lookup order is `.wav`, `.mp3`, `.ogg`.
 
 Sounds are inherited per event. A child theme can override only `navigate`; missing events are resolved through its parent chain up to `standart`.
 

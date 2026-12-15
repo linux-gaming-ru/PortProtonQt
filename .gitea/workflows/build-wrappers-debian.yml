@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          set -- build-essential ca-certificates cmake pkg-config libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev libwayland-dev libx11-dev git curl wget nodejs npm
+          set -- build-essential ca-certificates cmake pkg-config libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libwebp-dev libjxl-dev libvulkan-dev libwayland-dev libx11-dev git curl wget nodejs npm
           apt-get update -o APT::Update::Error-Mode=any && apt-get install -y "$@"
 
       - name: Set up Node.js
@@ -57,7 +57,7 @@ jobs:
           gcc -shared -fPIC -Wl,-z,defs -o build-aux/lib/libportprotonqt_gamepad.so \
               build-aux/src/gamepad_backend.c $(pkg-config --cflags --libs sdl3)
           gcc -shared -fPIC -Wl,-z,defs -o build-aux/lib/libportprotonqt_media.so \
-              build-aux/src/media_backend.c $(pkg-config --cflags --libs sdl3 libavformat libavcodec libavutil libswscale libswresample)
+              build-aux/src/media_backend.c $(pkg-config --cflags --libs sdl3 libavformat libavcodec libavutil libswscale libswresample libwebpdemux libjxl)
           gcc -shared -fPIC -Wl,-z,defs -o build-aux/lib/libportprotonqt_keyboard.so \
               build-aux/src/keyboard_backend.c $(pkg-config --cflags --libs wayland-client x11)
 

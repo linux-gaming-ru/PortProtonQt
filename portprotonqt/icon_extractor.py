@@ -11,9 +11,9 @@ import tarfile
 import posixpath
 import glob
 import pefile
-from PySide6.QtCore import QByteArray, QBuffer, QIODevice
-from PySide6.QtGui import QImage, QImageWriter
-from PIL import Image
+from PySide6.QtCore import QByteArray, QBuffer, QIODevice, Qt
+from PySide6.QtGui import QImage, QImageWriter, qRgba
+from portprotonqt.native_media import load_image
 from portprotonqt.config.base import CACHE_DIR
 from portprotonqt.config.portproton import get_custom_icon_path
 from portprotonqt.logger import get_logger
@@ -91,7 +91,10 @@ def _get_appimage_icon(path: str) -> io.BytesIO | None:
     except subprocess.SubprocessError as error:
         logger.warning("Cannot extract AppImage icon from %s: %s", path, error)
         return None
-    image = QImage.fromData(data)
+    return _png_stream(load_image(data))
+
+
+def _png_stream(image: QImage) -> io.BytesIO | None:
     if image.isNull():
         return None
     buffer = QBuffer()
@@ -167,12 +170,15 @@ def generate_thumbnail(inputfile: str, outfile: str, size: int = 128, force_resi
         if data is None:
             return False
 
-        im = Image.open(data)
-        if force_resize or im.size != (size, size):
+        im = load_image(data.getvalue())
+        if im.isNull():
+            return False
+        if force_resize or im.width() != size or im.height() != size:
             logger.debug("Resizing icon to %sx%s", size, size)
-            im = im.resize((size, size), Image.Resampling.LANCZOS)
+            im = im.scaled(size, size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
-        im.save(outfile, "PNG")
+        if not QImageWriter(outfile, QByteArray(b"PNG")).write(im):
+            raise OSError(f"Cannot save thumbnail to {outfile}")
         logger.info("Thumbnail successfully saved to %s", outfile)
         return True
     except IconExtractorError as error:
@@ -355,26 +361,18 @@ class IconExtractor:
     def _icon_data_to_image(self, data: bytes) -> io.BytesIO | None:
         """Convert raw icon data to a 128x128 PNG stream."""
         if data.startswith(b"\x89PNG\r\n\x1a\n"):
-            try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
-            except Exception:
-                return None
+            image = load_image(data)
         else:
             image = self._decode_dib_icon(data)
-            if image is None:
-                return None
+        if image is None or image.isNull():
+            return None
+        image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+        return _png_stream(image.scaled(
+            THUMBNAIL_SIZE, THUMBNAIL_SIZE, Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ))
 
-        image = image.convert("RGBA")
-        if image.size != (THUMBNAIL_SIZE, THUMBNAIL_SIZE):
-            image = image.resize((THUMBNAIL_SIZE, THUMBNAIL_SIZE), Image.Resampling.LANCZOS)
-
-        output = io.BytesIO()
-        image.save(output, format="PNG")
-        output.seek(0)
-        return output
-
-    def _decode_dib_icon(self, data: bytes) -> Image.Image | None:
+    def _decode_dib_icon(self, data: bytes) -> QImage | None:
         """Decode a DIB icon image and apply its transparency mask."""
         if len(data) < 40:
             return None
@@ -405,7 +403,9 @@ class IconExtractor:
             blue, green, red, _ = entry
             palette.append((red, green, blue))
 
-        image = Image.new("RGBA", (width, image_height))
+        image = QImage(width, image_height, QImage.Format.Format_ARGB32)
+        if image.isNull():
+            return None
         for y in range(image_height):
             src_row = image_height - 1 - y
             xor_row = data[pixel_offset + src_row * xor_stride : pixel_offset + (src_row + 1) * xor_stride]
@@ -414,7 +414,7 @@ class IconExtractor:
                 pixel = self._read_pixel(xor_row, mask_row, x, bitcount, palette)
                 if pixel is None:
                     return None
-                image.putpixel((x, y), pixel)
+                image.setPixel(x, y, qRgba(*pixel))
 
         return image
 

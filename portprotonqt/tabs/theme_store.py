@@ -18,6 +18,7 @@ from portprotonqt.custom_widgets import AutoHideScrollArea, AutoSizeButton, Cust
 from portprotonqt.image_utils import ImageCarousel
 from portprotonqt.localization import _
 from portprotonqt.logger import get_logger
+from portprotonqt.native_media import load_image
 from portprotonqt.tabs.theme_store_workers import (
     THEME_STORE_CARD_BATCH_SIZE,
     THEME_STORE_DOWNLOADS_ICON,
@@ -504,8 +505,8 @@ class ThemeStoreMixin:
             return
         self.themeStoreLoadedUrls.add(url)
         card = self.themeStoreCardsByUrl.get(url)
-        pixmap = QPixmap()
-        if card and pixmap.loadFromData(data):
+        pixmap = QPixmap.fromImage(load_image(data)) if card else QPixmap()
+        if card and not pixmap.isNull():
             card.set_preview(pixmap)
 
     def _show_theme_store_detail(self, theme_data: dict) -> None:
@@ -640,8 +641,8 @@ class ThemeStoreMixin:
         sender = self.sender()
         if sender is not None and sender is not getattr(self, "themeStoreDetailImageWorker", None):
             return
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(data):
+        pixmap = QPixmap.fromImage(load_image(data))
+        if pixmap.isNull():
             return
         images = getattr(self, "themeStoreDetailImages", [])
         if index < len(images):

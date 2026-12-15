@@ -208,6 +208,30 @@ def test_sound_manager_skips_unsafe_sound_variant(tmp_path: Path) -> None:
     assert manager._find_sound_path("navigate") == safe_sound
 
 
+def test_mp3_override_and_wav_priority(tmp_path: Path) -> None:
+    child = tmp_path / "child"
+    child.mkdir()
+    manager: Any = object.__new__(SoundManager)
+    manager._sounds_dirs = [str(child), str(tmp_path)]
+    parent = tmp_path / "click.wav"
+    parent.write_bytes(b"RIFF\0\0\0\0WAVE")
+    ogg = child / "click.ogg"
+    ogg.write_bytes(b"OggS\0\x02" + bytes(20) + b"\x01\x08OpusHead")
+    assert manager._find_sound_path("click") == ogg
+    mp3 = child / "click.mp3"
+    mp3.write_bytes(b"\xff\xfb\xe0\x64" + bytes(32))
+    assert manager._find_sound_path("click") == mp3
+    wav = child / "click.wav"
+    wav.write_bytes(parent.read_bytes())
+    assert manager._find_sound_path("click") == wav
+    wav.write_bytes(b"bad")
+    assert manager._find_sound_path("click") == mp3
+    mp3.write_bytes(b"bad")
+    assert manager._find_sound_path("click") == ogg
+    ogg.write_bytes(b"bad")
+    assert manager._find_sound_path("click") == parent
+
+
 def test_standard_theme_provides_configured_sound_events() -> None:
     sounds_dir = Path(__file__).parent.parent / "portprotonqt" / "themes" / "standart" / "sounds"
     manager: Any = object.__new__(SoundManager)
