@@ -54,8 +54,13 @@ jobs:
         shell: bash
         run: |
           source build-aux/PKGBUILD-git
-          pacman -S --noconfirm --needed "${depends[@]}" python-qrcode libpulse mesa pre-commit pyright python-pytest python-pytest-mock
+          pacman -S --noconfirm --needed "${depends[@]}" gcc pkgconf python-qrcode libpulse mesa pre-commit pyright python-pytest python-pytest-mock
           pacman -Scc --noconfirm
+
+      - name: Build media backend for tests
+        run: |
+          gcc -shared -fPIC -Wl,-z,defs -o portprotonqt/libportprotonqt_media.so \
+              build-aux/src/media_backend.c $(pkg-config --cflags --libs sdl3 libavformat libavcodec libavutil libswscale libswresample libwebpdemux libjxl)
 
       - name: Run pre-commit
         run: pre-commit run --show-diff-on-failure --color=always --all-files

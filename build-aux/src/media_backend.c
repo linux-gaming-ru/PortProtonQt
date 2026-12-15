@@ -4,6 +4,8 @@
 #include <libswscale/swscale.h>
 #include <libswresample/swresample.h>
 #include <limits.h>
+#include <webp/demux.h>
+#include <jxl/decode.h>
 
 #define AUDIO_RATE 48000
 #define AUDIO_CHANNELS 2
@@ -76,14 +78,174 @@ static AVCodecContext *decoder(Movie *m, enum AVMediaType type, int *index)
     if (!ctx) return NULL;
     ctx->pkt_timebase = m->format->streams[*index]->time_base;
     ctx->max_pixels = MAX_PIXELS;
-    ctx->thread_count = 2;
+    ctx->thread_count = codec->id == AV_CODEC_ID_APNG ? 1 : 2;
     if (avcodec_parameters_to_context(ctx, m->format->streams[*index]->codecpar) < 0 ||
         avcodec_open2(ctx, codec, NULL) < 0) avcodec_free_context(&ctx);
     return ctx;
 }
 
+bool media_rgb_bounds(const Uint8 *rgb, int width, int height, int *bounds)
+{
+    int left = width, top = height, right = 0, bottom = 0;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x, rgb += 3) {
+            if (!(rgb[0] | rgb[1] | rgb[2])) continue;
+            if (x < left) left = x;
+            if (y < top) top = y;
+            if (x >= right) right = x + 1;
+            bottom = y + 1;
+        }
+    }
+    bounds[0] = left;
+    bounds[1] = top;
+    bounds[2] = right - left;
+    bounds[3] = bottom - top;
+    return right > left;
+}
+
+typedef struct {
+    WebPAnimDecoder *webp;
+    JxlDecoder *jxl;
+    AVRational tick;
+    int timestamp, width, height;
+    Movie movie;
+    AVPacket *packet;
+    AVFrame *frame;
+    Uint8 *rgba;
+} ImageReader;
+
+void media_image_close(ImageReader *r)
+{
+    if (!r) return;
+    WebPAnimDecoderDelete(r->webp);
+    if (r->jxl) JxlDecoderDestroy(r->jxl);
+    av_packet_free(&r->packet);
+    av_frame_free(&r->frame);
+    avcodec_free_context(&r->movie.video);
+    avformat_close_input(&r->movie.format);
+    sws_freeContext(r->movie.scale);
+    av_free(r->rgba);
+    SDL_free(r);
+}
+
+ImageReader *media_jxl_open(const Uint8 *bytes, size_t size, int *dimensions)
+{
+    ImageReader *r = SDL_calloc(1, sizeof(*r));
+    if (!r) return NULL;
+    JxlDecoder *dec = r->jxl = JxlDecoderCreate(NULL);
+    JxlBasicInfo info;
+    if (!dec || JxlDecoderSubscribeEvents(dec, JXL_DEC_BASIC_INFO | JXL_DEC_FRAME | JXL_DEC_FULL_IMAGE) != JXL_DEC_SUCCESS ||
+        JxlDecoderSetInput(dec, bytes, size) != JXL_DEC_SUCCESS) goto fail;
+    JxlDecoderCloseInput(dec);
+    if (JxlDecoderProcessInput(dec) != JXL_DEC_BASIC_INFO ||
+        JxlDecoderGetBasicInfo(dec, &info) != JXL_DEC_SUCCESS ||
+        !info.xsize || !info.ysize || (uint64_t)info.xsize * info.ysize > MAX_PIXELS) goto fail;
+    dimensions[0] = r->width = info.xsize;
+    dimensions[1] = r->height = info.ysize;
+    dimensions[2] = info.have_animation;
+    if (info.have_animation) {
+        if (!info.animation.tps_numerator || !info.animation.tps_denominator) goto fail;
+        av_reduce(&r->tick.num, &r->tick.den, info.animation.tps_denominator,
+                  info.animation.tps_numerator, INT_MAX);
+    }
+    return r;
+fail:
+    media_image_close(r);
+    return NULL;
+}
+
+static Uint8 *next_jxl(ImageReader *r, int *delay)
+{
+    JxlPixelFormat format = {4, JXL_TYPE_UINT8, JXL_NATIVE_ENDIAN, 0};
+    JxlFrameHeader header;
+    size_t size = (size_t)r->width * r->height * 4;
+    if (!r->rgba) r->rgba = av_malloc(size);
+    if (!r->rgba || JxlDecoderProcessInput(r->jxl) != JXL_DEC_FRAME ||
+        JxlDecoderGetFrameHeader(r->jxl, &header) != JXL_DEC_SUCCESS ||
+        JxlDecoderSetImageOutBuffer(r->jxl, &format, r->rgba, size) != JXL_DEC_SUCCESS ||
+        JxlDecoderProcessInput(r->jxl) != JXL_DEC_FULL_IMAGE) return NULL;
+    if (r->tick.den) *delay = av_rescale_q(header.duration, r->tick, (AVRational){1, 1000});
+    return r->rgba;
+}
+
+ImageReader *media_webp_open(const Uint8 *bytes, size_t size, int *dimensions)
+{
+    WebPData data = {bytes, size};
+    WebPDemuxer *demux = WebPDemux(&data);
+    if (!demux) return NULL;
+    dimensions[0] = WebPDemuxGetI(demux, WEBP_FF_CANVAS_WIDTH);
+    dimensions[1] = WebPDemuxGetI(demux, WEBP_FF_CANVAS_HEIGHT);
+    dimensions[2] = WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT) > 1;
+    WebPDemuxDelete(demux);
+    if ((int64_t)dimensions[0] * dimensions[1] > MAX_PIXELS) return NULL;
+    ImageReader *r = SDL_calloc(1, sizeof(*r));
+    if (r && !(r->webp = WebPAnimDecoderNew(&data, NULL))) {
+        media_image_close(r);
+        return NULL;
+    }
+    return r;
+}
+
+ImageReader *media_animation_open(const char *path, bool gif, int *dimensions)
+{
+    const AVInputFormat *format = av_find_input_format(gif ? "gif" : "apng");
+    if (!format) return NULL;
+    ImageReader *r = SDL_calloc(1, sizeof(*r));
+    if (!r) return NULL;
+    Movie *m = &r->movie;
+    AVDictionary *options = NULL;
+    av_dict_set(&options, "protocol_whitelist", "file", 0);
+    int result = avformat_open_input(&m->format, path, format, &options);
+    av_dict_free(&options);
+    if (result < 0 || !m->format->nb_streams) goto fail;
+    m->video = decoder(m, AVMEDIA_TYPE_VIDEO, &m->vid);
+    if (!m->video) goto fail;
+    int w = m->video->width, h = m->video->height;
+    if (w <= 0 || h <= 0 || (int64_t)w * h > MAX_PIXELS) goto fail;
+    dimensions[0] = r->width = w;
+    dimensions[1] = r->height = h;
+    dimensions[2] = !gif || m->format->streams[m->vid]->nb_frames != 1;
+    r->frame = av_frame_alloc();
+    r->packet = av_packet_alloc();
+    r->rgba = av_malloc((size_t)w * h * 4 + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (r->frame && r->packet && r->rgba) return r;
+fail:
+    media_image_close(r);
+    return NULL;
+}
+
+Uint8 *media_image_next(ImageReader *r, int *delay)
+{
+    if (r->jxl) return next_jxl(r, delay);
+    if (r->webp) {
+        Uint8 *pixels = NULL;
+        int timestamp;
+        if (!WebPAnimDecoderGetNext(r->webp, &pixels, &timestamp)) return NULL;
+        *delay = timestamp - r->timestamp;
+        r->timestamp = timestamp;
+        return pixels;
+    }
+    Movie *m = &r->movie;
+    AVFrame *f = r->frame;
+    av_frame_unref(f);
+    if (av_read_frame(m->format, r->packet) < 0) return NULL;
+    *delay = av_rescale_q(r->packet->duration, m->video->pkt_timebase, (AVRational){1, 1000});
+    int result = avcodec_send_packet(m->video, r->packet);
+    av_packet_unref(r->packet);
+    if (result < 0 || avcodec_receive_frame(m->video, f) < 0) return NULL;
+    if (f->width != r->width || f->height != r->height) return NULL;
+    m->scale = sws_getCachedContext(m->scale, f->width, f->height, f->format,
+        f->width, f->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
+    Uint8 *planes[4] = {r->rgba};
+    int strides[4] = {f->width * 4};
+    if (!m->scale || sws_scale(m->scale, (const Uint8 *const *)f->data, f->linesize,
+                               0, f->height, planes, strides) != f->height) return NULL;
+    return r->rgba;
+}
+
 static bool start_clock(Player *p)
 {
+    if (!p->lock) return p->stream && !cancelled(p);
     SDL_LockMutex(p->lock);
     if (!p->started && !cancelled(p)) {
         p->started = !p->stream || SDL_ResumeAudioStreamDevice(p->stream);
@@ -211,22 +373,25 @@ static bool read_movie(Movie *m, AVPacket *packet, AVFrame *frame)
     m->format->interrupt_callback = (AVIOInterruptCB){cancelled, p};
     AVDictionary *options = NULL;
     av_dict_set(&options, "protocol_whitelist", "file", 0);
-    int ret = avformat_open_input(&m->format, p->path, av_find_input_format("mov"), &options);
+    int ret = avformat_open_input(&m->format, p->path, NULL, &options);
     av_dict_free(&options);
     if (ret < 0 || avformat_find_stream_info(m->format, NULL) < 0) return false;
-    m->video = decoder(m, AVMEDIA_TYPE_VIDEO, &m->vid);
-    if (!m->video) return false;
+    if (p->lock) {
+        m->video = decoder(m, AVMEDIA_TYPE_VIDEO, &m->vid);
+        if (!m->video) return false;
+    }
     m->audio = decoder(m, AVMEDIA_TYPE_AUDIO, &m->aid);
     SDL_AudioSpec spec = {SDL_AUDIO_F32, AUDIO_CHANNELS, AUDIO_RATE};
-    if (m->audio && !open_audio(p, &spec)) avcodec_free_context(&m->audio);
+    if (m->audio && !p->stream && !open_audio(p, &spec)) avcodec_free_context(&m->audio);
+    if (!m->video && !m->audio) return false;
     while (!cancelled(p) && (ret = av_read_frame(m->format, packet)) >= 0) {
         bool ok = true;
-        if (packet->stream_index == m->vid) ok = decode(m, m->video, packet, frame);
+        if (m->video && packet->stream_index == m->vid) ok = decode(m, m->video, packet, frame);
         if (packet->stream_index == m->aid && m->audio) ok = decode(m, m->audio, packet, frame);
         av_packet_unref(packet);
         if (!ok) return false;
     }
-    return ret == AVERROR_EOF && decode(m, m->video, NULL, frame) &&
+    return ret == AVERROR_EOF && (!m->video || decode(m, m->video, NULL, frame)) &&
            (!m->audio || decode(m, m->audio, NULL, frame));
 }
 
@@ -249,7 +414,9 @@ static bool play_movie(Player *p)
 static int SDLCALL run_player(void *data)
 {
     Player *p = data;
-    bool ok = p->lock ? play_movie(p) : play_wav(p);
+    const char *ext = SDL_strrchr(p->path, '.');
+    bool wav = !p->lock && ext && !SDL_strcasecmp(ext, ".wav");
+    bool ok = wav ? play_wav(p) : play_movie(p);
     if (ok && p->stream) {
         SDL_FlushAudioStream(p->stream);
         while (!cancelled(p) && SDL_GetAudioStreamQueued(p->stream) > 0) SDL_Delay(POLL_MS);

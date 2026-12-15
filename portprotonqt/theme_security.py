@@ -12,6 +12,7 @@ logger = get_logger(__name__)
 MAX_THEME_PY_FILE_SIZE = 512 * 1024
 MAX_AST_NODES = 20000
 MAX_SOUND_FILE_SIZE = 20 * 1024 * 1024
+SOUND_EXTENSIONS = (".wav", ".mp3", ".ogg")
 
 
 class ThemeSecurityChecker:
@@ -598,7 +599,7 @@ def check_theme_directory_safety(theme_dir: str, allow_absolute_imports: bool = 
             elif filename.endswith((".ttf", ".otf")):
                 if not is_safe_font_file(file_path):
                     return False
-            elif filename.lower().endswith(".wav"):
+            elif filename.lower().endswith(SOUND_EXTENSIONS):
                 if not is_safe_sound_file(file_path):
                     return False
 
@@ -643,8 +644,8 @@ def is_safe_font_file(file_path: str) -> bool:
 def is_safe_sound_file(file_path: str) -> bool:
     """Check a theme sound extension, size, and file signature."""
     _, ext = os.path.splitext(file_path.lower())
-    if ext != ".wav":
-        logger.error("Unsafe sound file extension for %s: %s", file_path, ext)
+    if ext not in SOUND_EXTENSIONS or os.path.islink(file_path):
+        logger.error("Unsafe sound file path or extension: %s", file_path)
         return False
     try:
         file_size = os.path.getsize(file_path)
@@ -652,7 +653,25 @@ def is_safe_sound_file(file_path: str) -> bool:
             logger.error("Sound file too large (%s bytes): %s", file_size, file_path)
             return False
         with open(file_path, "rb") as sound_file:
-            header = sound_file.read(16)
+            header = sound_file.read(27)
+            if ext == ".ogg":
+                # The first Ogg packet follows the page header and segment table.
+                if len(header) != 27 or not header.startswith(b"OggS\x00\x02"):
+                    return False
+                segments = sound_file.read(header[26])
+                if not segments or len(segments) != header[26]:
+                    return False
+                header = sound_file.read(min(segments[0], 8))
+            if ext == ".mp3" and header.startswith(b"ID3"):
+                # ID3v2 stores its payload size as four seven-bit bytes.
+                if len(header) < 10 or header[3] not in (2, 3, 4) or any(b & 0x80 for b in header[6:10]):
+                    return False
+                tag_size = 0
+                for byte in header[6:10]:
+                    tag_size = (tag_size << 7) | byte
+                footer = 10 if header[3] == 4 and header[5] & 0x10 else 0
+                sound_file.seek(10 + tag_size + footer)
+                header = sound_file.read(4)
     except OSError as e:
         logger.error("Error reading sound file %s: %s", file_path, e)
         return False
@@ -660,6 +679,12 @@ def is_safe_sound_file(file_path: str) -> bool:
     is_valid = False
     if ext == ".wav":
         is_valid = header.startswith(b"RIFF") and header[8:12] == b"WAVE"
+    elif ext == ".ogg":
+        is_valid = header.startswith((b"\x01vorbis", b"OpusHead"))
+    elif len(header) >= 4:
+        # MPEG-1/2/2.5 Layer III sync, excluding reserved bitrate and sample rate.
+        is_valid = (header[0] == 0xFF and header[1] & 0xFE in (0xFA, 0xF2, 0xE2)
+                    and header[2] >> 4 != 0xF and header[2] & 0x0C != 0x0C)
     if not is_valid:
         logger.error("Sound file %s has invalid signature", file_path)
     return is_valid

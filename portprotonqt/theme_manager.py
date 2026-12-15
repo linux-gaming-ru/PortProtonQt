@@ -12,6 +12,7 @@ import orjson
 from dbus_fast import BusType
 from dbus_fast.aio import MessageBus
 from portprotonqt.logger import get_logger
+from portprotonqt.native_media import load_image
 from portprotonqt.theme_security import (
     check_theme_directory_safety,
     is_safe_font_file,
@@ -185,7 +186,7 @@ def _load_icon(icon_path: str) -> QIcon:
     if icon_path.lower().endswith(".svg"):
         return _load_svg_icon(icon_path)
 
-    pixmap = QPixmap(icon_path)
+    pixmap = QPixmap.fromImage(load_image(icon_path))
     if pixmap.isNull():
         return QIcon(icon_path)
 
@@ -496,7 +497,7 @@ def load_theme_screenshots(theme_name):
             for file in os.listdir(screenshots_folder):
                 screenshot_path = os.path.join(screenshots_folder, file)
                 if os.path.isfile(screenshot_path) and is_safe_image_file(screenshot_path):
-                    pixmap = QPixmap(screenshot_path)
+                    pixmap = QPixmap.fromImage(load_image(screenshot_path))
                     if not pixmap.isNull():
                         screenshots.append((pixmap, ""))
     return screenshots

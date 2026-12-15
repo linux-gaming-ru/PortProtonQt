@@ -259,6 +259,34 @@ def test_large_resize_keeps_cards_separate_between_batches(
         scroll.close()
 
 
+@pytest.mark.parametrize(("suffix", "encoded"), [
+    ("png", "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAFCAYAAABirU3bAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAEAAAABQAAAAAAAAAAAAkAZAAAnLB14gAAABVJREFUeJxj/M/A8J8BCTAxoAEyBACmWQIIL8UOrwAAABpmY1RMAAAAAQAAAAQAAAAFAAAAAAAAAAAAAwAZAAARWnyUAAAAGWZkQVQAAAACeJxjZGD4/58BCTAxoAEyBACkWwIIYfbaiAAAAABJRU5ErkJggg=="),
+    ("webp", "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAwAABAAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAMAAAQAAFoAAAJWUDhMDwAAAC8DAAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAMAAAQAAHgAAABWUDhMDwAAAC8DAAEABxDR//4HIqL/AQA="),
+])
+def test_native_cover_frames(tmp_path: Path, suffix: str, encoded: str) -> None:
+    from base64 import b64decode
+    from portprotonqt.image_utils import ANIMATED_COVER_EXTENSIONS, is_animated_cover
+    from portprotonqt.native_media import MediaImage, load_image
+
+    # Two lossless 4x5 frames: red for 90 ms, then blue for 120 ms.
+    path = tmp_path / f"cover.{suffix}"
+    path.write_bytes(b64decode(encoded))
+    assert path.suffix in ANIMATED_COVER_EXTENSIONS
+    assert is_animated_cover(str(path))
+    assert load_image(str(path)).pixelColor(0, 0) == QColor("red")
+    reader = MediaImage(str(path), "apng" if suffix == "png" else suffix)
+    try:
+        first = reader.frame()
+        second = reader.frame()
+        assert reader.frame() is None
+    finally:
+        reader.close()
+    assert first is not None and second is not None
+    assert (first[1], second[1]) == (90, 120)
+    assert first[0].pixelColor(0, 0) == QColor("red")
+    assert second[0].pixelColor(0, 0) == QColor("blue")
+
+
 def test_static_png_does_not_leave_cover_mask(tmp_path: Path) -> None:
     from PySide6.QtWidgets import QLabel
     from portprotonqt.image_utils import set_animated_cover

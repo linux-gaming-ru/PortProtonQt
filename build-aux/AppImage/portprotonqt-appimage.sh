@@ -66,7 +66,6 @@ quick-sharun \
 	/usr/lib/libQt6Core.so* \
 	/usr/lib/libQt6Gui.so* \
 	/usr/lib/libQt6Network.so* \
-	/usr/lib/qt6/plugins/imageformats/libqwebp.so \
 	/usr/lib/7zip/7z*
 
 # quick-sharun removes MIME package XML files during dependency deployment

@@ -7,7 +7,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO
 
-from PIL import Image, UnidentifiedImageError
+from PySide6.QtGui import QImageReader
+from portprotonqt.native_media import load_image
 import vdf
 
 from portprotonqt.config import game_config, ui_config
@@ -150,9 +151,11 @@ def get_steam_compatibilitytools_dir() -> Path | None:
 def _is_portrait_image(path: Path) -> bool:
     """Return True when image is taller than wide."""
     try:
-        with Image.open(path) as image:
-            width, height = image.size
-    except (OSError, UnidentifiedImageError) as e:
+        size = QImageReader(str(path)).size()
+        if not size.isValid():
+            size = load_image(str(path)).size()
+        width, height = size.width(), size.height()
+    except OSError as e:
         logger.debug("Failed to read Steam cover dimensions %s: %s", path, e)
         return False
     except ValueError as e:

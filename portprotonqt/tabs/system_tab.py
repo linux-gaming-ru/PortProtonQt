@@ -1,7 +1,7 @@
 import os
 import shlex
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QPoint, QProcess, Qt, QTimer
 from PySide6.QtGui import QAction, QIcon, QPainter, QPixmap
@@ -1092,7 +1092,6 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
 
     def _createWifiQrPixmap(self, payload: str) -> QPixmap | None:
         try:
-            import io
             import qrcode
         except ImportError:
             return None
@@ -1100,12 +1099,16 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
             qr_code = qrcode.QRCode(box_size=8, border=2)
             qr_code.add_data(payload)
             qr_code.make(fit=True)
-            image_obj = qr_code.make_image(fill_color="black", back_color="white")
-            image = cast(Any, image_obj).convert("RGB")
-            image_bytes = io.BytesIO()
-            image.save(image_bytes, format="PNG")
-            qr_pixmap = QPixmap()
-            qr_pixmap.loadFromData(image_bytes.getvalue())
+            matrix = qr_code.get_matrix()
+            box = qr_code.box_size
+            side = len(matrix) * box
+            qr_pixmap = QPixmap(side, side)
+            qr_pixmap.fill(Qt.GlobalColor.white)
+            with QPainter(qr_pixmap) as painter:
+                for y, row in enumerate(matrix):
+                    for x, dark in enumerate(row):
+                        if dark:
+                            painter.fillRect(x * box, y * box, box, box, Qt.GlobalColor.black)
             self._applyPortProtonLogoToQr(qr_pixmap)
             return qr_pixmap
         except Exception as exc:

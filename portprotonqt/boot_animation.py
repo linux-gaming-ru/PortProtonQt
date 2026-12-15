@@ -1,5 +1,6 @@
 """Theme boot video rendered inside the application's startup page."""
 import os
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
@@ -20,10 +21,12 @@ def find_boot_video(theme_name: str) -> str | None:
         visited.add(theme_name)
         folder = _find_theme_folder(theme_name)
         if folder is not None:
-            path = os.path.join(folder, "bootanimation.mp4")
-            if os.path.isfile(path):
+            candidates = Path(folder).glob("bootanimation.*")
+            for path in sorted(candidates, key=lambda item: (item.suffix.lower() != ".mp4", item.name)):
+                if path.stem != "bootanimation" or not path.is_file():
+                    continue
                 if os.path.dirname(os.path.realpath(path)) == os.path.realpath(folder):
-                    return path
+                    return str(path)
                 logger.warning("Boot video outside theme directory blocked: %s", path)
                 return None
         theme_name = _read_theme_parent_name(theme_name) or ""

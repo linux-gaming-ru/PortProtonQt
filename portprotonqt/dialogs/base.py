@@ -33,6 +33,7 @@ from portprotonqt.config import (
 from portprotonqt.config.portproton import get_custom_icon_path, resolve_custom_data_dir
 from portprotonqt.native_games import create_native_desktop_file, is_native_executable
 from portprotonqt.logger import get_logger
+from portprotonqt.native_media import load_image
 from portprotonqt.theme_manager import ThemeManager
 from portprotonqt.custom_widgets import AutoSizeButton
 from portprotonqt.downloader import Downloader
@@ -586,7 +587,7 @@ class AddGameDialog(DraggableDialog):
         if icon_path and exe_path and icon_path != get_custom_icon_path(exe_path):
             from PySide6.QtWidgets import QMessageBox
 
-            image = QPixmap(icon_path)
+            image = QPixmap.fromImage(load_image(icon_path))
             if image.isNull():
                 QMessageBox.warning(self, _("Error"), _("Invalid image"))
                 return
@@ -885,7 +886,7 @@ class AddGameDialog(DraggableDialog):
                 self.last_cover_path = file_path
                 if set_animated_cover(self.coverPreview, file_path, 250, 250):
                     return
-                pixmap = QPixmap(file_path)
+                pixmap = QPixmap.fromImage(load_image(file_path))
                 if not pixmap.isNull():
                     self.coverPreview.setPixmap(pixmap.scaled(250, 250, Qt.AspectRatioMode.KeepAspectRatio))
                 else:
@@ -932,7 +933,7 @@ class AddGameDialog(DraggableDialog):
         elif cover_path and os.path.isfile(cover_path):
             if set_animated_cover(self.coverPreview, cover_path, 250, 250):
                 return
-            pixmap = QPixmap(cover_path)
+            pixmap = QPixmap.fromImage(load_image(cover_path))
             if not pixmap.isNull():
                 self.coverPreview.setPixmap(pixmap.scaled(250, 250, Qt.AspectRatioMode.KeepAspectRatio))
             else:
@@ -947,7 +948,7 @@ class AddGameDialog(DraggableDialog):
         elif os.path.isfile(launch_path):
             file_icon_name = THEMED_LAUNCH_ICON_NAMES.get(os.path.splitext(launch_path)[1].lower())
             file_icon_path = theme_manager.get_icon(file_icon_name, as_path=True) if file_icon_name else ""
-            pixmap = QPixmap(file_icon_path) if isinstance(file_icon_path, str) and file_icon_path else QPixmap()
+            pixmap = QPixmap.fromImage(load_image(file_icon_path)) if isinstance(file_icon_path, str) and file_icon_path else QPixmap()
             if not pixmap.isNull():
                 self.coverPreview.setPixmap(pixmap.scaled(250, 250, Qt.AspectRatioMode.KeepAspectRatio))
             else:

@@ -9,7 +9,7 @@ import sysconfig
 from pathlib import Path
 from typing import Any, cast
 
-from PIL import Image
+from portprotonqt.native_media import rgb_bounds
 from PySide6.QtCore import QProcess, QProcessEnvironment, QSize, QTemporaryFile, QTimer, Qt, Signal
 from PySide6.QtGui import QHideEvent, QImage, QPixmap
 from PySide6.QtWidgets import (
@@ -489,13 +489,12 @@ class MangoHudPreview(QLabel):
         if complete:
             frame = bytes(self._frames[complete - frame_size:complete])
             del self._frames[:complete]
-            bounds = Image.frombytes('RGB', (width, height), frame).getbbox()
+            bounds = rgb_bounds(frame, width, height)
             if bounds is None:
                 self.clear()
                 return
-            left, bottom, right, top = bounds
             image = QImage(frame, width, height, stride, QImage.Format.Format_RGB888)
-            hud = image.copy(left, bottom, right - left, top - bottom).mirrored(False, True)
+            hud = image.copy(*bounds).mirrored(False, True)
             target = self.size()
             if hud.size().boundedTo(target) != hud.size():
                 hud = hud.scaled(

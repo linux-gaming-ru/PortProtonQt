@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 from portprotonqt.config import ui_config
 from portprotonqt.logger import get_logger
 from portprotonqt.native_media import MediaPlayer
-from portprotonqt.theme_security import is_safe_sound_file
+from portprotonqt.theme_security import SOUND_EXTENSIONS, is_safe_sound_file
 
 logger = get_logger(__name__)
 SOUND_EVENTS = frozenset({
@@ -95,9 +95,10 @@ class SoundManager:
         if event not in SOUND_EVENTS:
             return None
         for sounds_dir in self._sounds_dirs:
-            path = Path(sounds_dir) / f"{event}.wav"
-            if path.is_file() and is_safe_sound_file(str(path)):
-                return path
+            for extension in SOUND_EXTENSIONS:
+                path = Path(sounds_dir) / f"{event}{extension}"
+                if path.is_file() and is_safe_sound_file(str(path)):
+                    return path
         return None
 
     def _get_url(self, event: str) -> QUrl | None:
