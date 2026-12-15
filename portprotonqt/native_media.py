@@ -1,4 +1,4 @@
-"""SDL3 playback and software-decoded boot frames."""
+"""SDL3 playback, image decoding and boot video with optional VA-API acceleration."""
 import ctypes as ct
 import os
 from functools import cache

@@ -1,6 +1,7 @@
 """Boot page rendering, startup transition, and shutdown regressions."""
 from collections.abc import Generator
 from pathlib import Path
+from time import monotonic, sleep
 from types import MethodType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -16,6 +17,28 @@ from portprotonqt.config import display_config
 from portprotonqt.main_window import MainWindow
 from portprotonqt.themes.standart.styles import constants
 from portprotonqt.themes.standart.styles.base import BOOT_ANIMATION_STYLE
+
+
+def test_native_boot_without_vaapi_stops_cleanly(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.setenv("SDL_AUDIO_DRIVER", "dummy")
+    monkeypatch.setenv("LIBVA_DRIVER_NAME", "nonexistent_test_driver")
+    monkeypatch.setenv("LIBVA_DRIVERS_PATH", str(tmp_path))
+    video = Path(boot.__file__).parent / "themes" / "standart" / "bootanimation.mp4"
+    player = boot.MediaPlayer(video=True)
+    timeout_seconds = 5
+    try:
+        player.play(str(video), 320, 180)
+        deadline = monotonic() + timeout_seconds
+        frame = None
+        while frame is None and player.is_playing() and monotonic() < deadline:
+            frame = player.frame()
+            sleep(0.01)
+        assert frame is not None
+        assert (frame.width(), frame.height()) == (320, 180)
+    finally:
+        player.stop()
+    assert not player.is_playing()
+    assert player.frame() is None
 
 
 def test_theme_video_lookup(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:

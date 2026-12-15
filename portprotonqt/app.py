@@ -927,6 +927,8 @@ def main():
             local_server.close()
             QLocalServer.removeServer(server_name)
             if window:
+                # aboutToQuit must not turn into a minimize-to-tray request.
+                window._explicit_exit = True
                 window.close()
         except Exception as e:
             logger.warning(f"Cleanup error: {e}")

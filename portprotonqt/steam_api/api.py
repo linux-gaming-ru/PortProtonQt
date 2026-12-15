@@ -12,6 +12,7 @@ from typing import TypeVar
 
 import orjson
 from PySide6.QtCore import QThread, QThreadPool, Qt
+from shiboken6 import isValid
 from portprotonqt.native_media import load_image
 
 from portprotonqt.logger import get_logger
@@ -104,6 +105,15 @@ def _read_sgdb_cover(game_name: str, image_type: str) -> str:
 _LookupResult = TypeVar("_LookupResult")
 
 
+def _deliver_metadata(callback: Callable[[_LookupResult], None], result: _LookupResult) -> None:
+    try:
+        downloader.callback_requested.emit(callback, result)
+    except RuntimeError:
+        if isValid(downloader):
+            raise
+        logger.debug("Discarding metadata after downloader destruction")
+
+
 def _queue_metadata_lookup(
     lookup: Callable[[], _LookupResult], callback: Callable[[_LookupResult], None], fallback: _LookupResult,
 ) -> None:
@@ -113,7 +123,7 @@ def _queue_metadata_lookup(
         except Exception:
             logger.exception("Failed to load Steam metadata")
             result = fallback
-        downloader.callback_requested.emit(callback, result)
+        _deliver_metadata(callback, result)
 
     _METADATA_LOOKUPS.start(run)
 
@@ -310,7 +320,7 @@ def _queue_catalog_lookup(
             on_data([])
 
     def deliver(data: tuple[list | None, dict | None]) -> None:
-        downloader.callback_requested.emit(callback, data)
+        _deliver_metadata(callback, data)
 
     _METADATA_LOOKUPS.start(lambda: cache.get_data_and_index_async(load_catalog, build, deliver, CACHE_DURATION))
 
