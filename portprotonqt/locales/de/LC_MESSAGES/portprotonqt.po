@@ -9,7 +9,7 @@ msgstr ""
 "Project-Id-Version: PortProtonQt 0.1.1\n"
 "Report-Msgid-Bugs-To: support@linux-gaming.ru\n"
 "POT-Creation-Date: 2026-06-18 23:41+0500\n"
-"PO-Revision-Date: 2026-12-09 12:42+0000\n"
+"PO-Revision-Date: 2026-12-12 11:42+0000\n"
 "Last-Translator: Rubin13 <rubin13@noreply.codeberg.org>\n"
 "Language-Team: German <https://translate.codeberg.org/projects/portprotonqt/"
 "portprotonqt/de/>\n"
@@ -466,10 +466,11 @@ msgstr "Das Spiel kann nicht gestartet werden, während ein anderes Spiel läuft
 
 msgid "Stopping the current game may also close other PortProton games."
 msgstr ""
+"Das Beenden des aktuellen Spiels kann zum Beenden von anderen PortProton-"
+"Spiele führen."
 
-#, fuzzy
 msgid "Stop and Launch"
-msgstr "Letzter Start"
+msgstr "Stoppen und Starten"
 
 msgid "Prefix not found"
 msgstr "Prefix nicht gefunden"
