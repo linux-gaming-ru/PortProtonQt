@@ -1,6 +1,4 @@
 """Sound manager for UI feedback sounds, integrated with the theme system."""
-import os
-import socket
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QUrl
@@ -16,25 +14,6 @@ SOUND_EVENTS = frozenset({
     "navigate", "click", "back", "toggle", "open", "tab_switch",
     "game_launch", "gamepad_connect", "gamepad_off",
 })
-
-
-def _audio_service_available() -> bool:
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
-    if not runtime_dir:
-        return False
-    socket_paths = (
-        Path(runtime_dir) / "pipewire-0",
-        Path(runtime_dir) / "pulse" / "native",
-    )
-    for socket_path in socket_paths:
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as audio_socket:
-                audio_socket.settimeout(0.05)
-                audio_socket.connect(str(socket_path))
-            return True
-        except OSError:
-            continue
-    return False
 
 
 class _SoundSlot:
@@ -124,8 +103,6 @@ class SoundManager:
             return
         if self._slots is None:
             try:
-                if QCoreApplication.instance() is None or not _audio_service_available():
-                    raise RuntimeError("audio service is unavailable")
                 self._slots = [_SoundSlot() for _ in range(4)]
             except Exception as e:
                 logger.warning("UI sounds are unavailable: %s", e)

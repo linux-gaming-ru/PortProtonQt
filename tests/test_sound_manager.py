@@ -67,7 +67,6 @@ def test_sound_manager_survives_multimedia_initialization_failure(
 ) -> None:
     manager: Any = object.__new__(SoundManager)
     manager._initialized = False
-    monkeypatch.setattr(sound_manager, "_audio_service_available", lambda: True)
     monkeypatch.setattr(
         sound_manager.QCoreApplication,
         "instance",
@@ -83,29 +82,6 @@ def test_sound_manager_survives_multimedia_initialization_failure(
     assert manager._slots == []
 
 
-def test_sound_manager_skips_unavailable_audio_service(
-    monkeypatch: MonkeyPatch,
-) -> None:
-    manager: Any = object.__new__(SoundManager)
-    manager._initialized = False
-    sound_slot = Mock()
-    monkeypatch.setattr(sound_manager, "_audio_service_available", lambda: False)
-    monkeypatch.setattr(
-        sound_manager.QCoreApplication,
-        "instance",
-        lambda: object(),
-    )
-    monkeypatch.setattr(sound_manager, "_SoundSlot", sound_slot)
-
-    manager.__init__()
-    manager._enabled = True
-    manager._get_url = lambda _event: Mock()
-    manager.play("navigate")
-
-    assert manager._slots == []
-    sound_slot.assert_not_called()
-
-
 def test_sound_manager_defers_backend_until_visible_playback(
     tmp_path: Path, monkeypatch: MonkeyPatch,
 ) -> None:
@@ -117,7 +93,6 @@ def test_sound_manager_defers_backend_until_visible_playback(
     slot = Mock(_loaded_event=None)
     sound_slot = Mock(return_value=slot)
     monkeypatch.setattr(sound_manager, "_SoundSlot", sound_slot)
-    monkeypatch.setattr(sound_manager, "_audio_service_available", lambda: True)
     monkeypatch.setattr(sound_manager.ui_config, "get_sounds_enabled", lambda: True)
     monkeypatch.setattr(QApplication, "topLevelWidgets", lambda: [window])
 
