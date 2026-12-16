@@ -392,7 +392,8 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
         section_widget = self.systemSectionStack.widget(index)
         button.setVisible(visible)
         if section_widget is not None:
-            section_widget.setVisible(visible)
+            is_current = self.systemSectionStack.currentIndex() == index
+            section_widget.setVisible(visible and is_current)
         if not visible and self.systemSectionStack.currentIndex() == index:
             self._switchToFirstVisibleSystemSection()
 

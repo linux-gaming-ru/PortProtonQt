@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QStyle,
     QStyleOptionComboBox,
     QTableWidget,
@@ -2727,6 +2728,32 @@ def test_delayed_system_adapters_appear_on_retry() -> None:
     assert available_sections == ["wifi", "bluetooth"]
     assert not network_timer.isActive()
     assert not bluetooth_timer.isActive()
+
+def test_available_system_section_stays_hidden_when_not_current() -> None:
+    application = QApplication.instance() or QApplication([])
+    stack = QStackedWidget()
+    pages = [QWidget(), QWidget()]
+    for page in pages:
+        stack.addWidget(page)
+    buttons = [QPushButton(pages[0]), QPushButton(pages[1])]
+    window = cast(
+        MainWindowSystemTabMixin,
+        SimpleNamespace(
+            systemSectionStack=stack,
+            systemSectionButtons=buttons,
+            _switchToFirstVisibleSystemSection=MagicMock(),
+        ),
+    )
+    stack.show()
+    application.processEvents()
+
+    MainWindowSystemTabMixin._setSystemSectionVisible(window, 1, True)
+    application.processEvents()
+
+    assert stack.currentIndex() == 0
+    assert pages[0].isVisible()
+    assert not pages[1].isVisible()
+
 
 def test_missing_system_adapters_stop_after_retries() -> None:
     _application = QApplication.instance() or QApplication([])
