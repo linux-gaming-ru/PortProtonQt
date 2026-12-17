@@ -51,6 +51,7 @@ color_surface_hover = "#DEE2E6"
 color_text = "#ffffff"
 color_text_accent_hover = "#F8F9FC"
 color_text_dark = "#212529"
+color_disabled_text = "#777a84"
 color_transparent = "transparent"
 color_overlay = "rgba(40, 42, 51, 0.9)"
 color_surface_light = "#d2d3db"
@@ -61,7 +62,7 @@ ICON_COLORS = {
     "*_hover": color_text,
     "*_pressed": color_text,
     "*_focused": color_text,
-    "*_disabled": color_text,
+    "*_disabled": color_disabled_text,
 }
 
 # Widget State
@@ -177,7 +178,6 @@ color_shadow_detail = "#000000c8"
 color_placeholder_bg = "#333333"
 color_default_fallback = "#1a1a1a"
 color_disabled_bg = "#f0f0f0"
-color_disabled_text = "#777a84"
 color_text_muted = "#bbbbbb"
 color_accent_blue = "#007AFF"
 color_preloader = "#70b8ff"
