@@ -1299,6 +1299,11 @@ class MainWindowSettingsTabMixin(_MainWindowTypingBase):
                 "warning": _("third-party themes may be unsafe"),
             }
         )
+        enable_text = _("Enable/Disable").split("/", maxsplit=1)[0]
+        if hasattr(self, "wirelessEnabledTitle"):
+            self.wirelessEnabledTitle.setText(enable_text + " Wi-Fi")
+        if hasattr(self, "bluetoothEnabledTitle"):
+            self.bluetoothEnabledTitle.setText(enable_text + " Bluetooth")
 
     def _apply_gamepad_type_setting(self) -> None:
         """Apply configured gamepad type to current input manager."""

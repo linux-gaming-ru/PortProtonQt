@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QStyle,
     QStyleOptionComboBox,
     QTableWidget,
@@ -771,6 +772,11 @@ def test_settings_retranslate_existing_interface(monkeypatch: MonkeyPatch) -> No
     mixin.egsAccountTitle = QLabel("Аккаунт Epic Games:")
     mixin.autoDownloadPPDBTitle = QLabel("Автозагрузка PPDB с linux-gaming.ru")
     mixin.enableThemeStoreTitle = QLabel("Магазин тем linux-gaming.ru")
+    wireless_title = QLabel("Enable Wi-Fi")
+    bluetooth_title = QLabel("Enable Bluetooth")
+    typed_mixin = cast(Any, mixin)
+    typed_mixin.wirelessEnabledTitle = wireless_title
+    typed_mixin.bluetoothEnabledTitle = bluetooth_title
     mixin.findChildren = MagicMock(return_value=[label, combo, table])
     translations = {
         "Настройки": "Settings",
@@ -778,6 +784,7 @@ def test_settings_retranslate_existing_interface(monkeypatch: MonkeyPatch) -> No
         "Профиль": "Profile",
         "Account": "Account",
         "Auto download PPDB from": "Auto download PPDB from",
+        "Enable/Disable": "Включить/Выключить",
         "Enable Theme Store from %(source)s (%(warning)s)": (
             "Enable Theme Store from %(source)s (%(warning)s)"
         ),
@@ -809,6 +816,8 @@ def test_settings_retranslate_existing_interface(monkeypatch: MonkeyPatch) -> No
         "Enable Theme Store from linux-gaming.ru "
         "(third-party themes may be unsafe)"
     )
+    assert wireless_title.text() == "Включить Wi-Fi"
+    assert bluetooth_title.text() == "Включить Bluetooth"
 
 def test_tray_initialization_runs_once(monkeypatch: MonkeyPatch) -> None:
     tray_manager = MagicMock()
@@ -2727,6 +2736,32 @@ def test_delayed_system_adapters_appear_on_retry() -> None:
     assert available_sections == ["wifi", "bluetooth"]
     assert not network_timer.isActive()
     assert not bluetooth_timer.isActive()
+
+def test_available_system_section_stays_hidden_when_not_current() -> None:
+    application = QApplication.instance() or QApplication([])
+    stack = QStackedWidget()
+    pages = [QWidget(), QWidget()]
+    for page in pages:
+        stack.addWidget(page)
+    buttons = [QPushButton(pages[0]), QPushButton(pages[1])]
+    window = cast(
+        MainWindowSystemTabMixin,
+        SimpleNamespace(
+            systemSectionStack=stack,
+            systemSectionButtons=buttons,
+            _switchToFirstVisibleSystemSection=MagicMock(),
+        ),
+    )
+    stack.show()
+    application.processEvents()
+
+    MainWindowSystemTabMixin._setSystemSectionVisible(window, 1, True)
+    application.processEvents()
+
+    assert stack.currentIndex() == 0
+    assert pages[0].isVisible()
+    assert not pages[1].isVisible()
+
 
 def test_missing_system_adapters_stop_after_retries() -> None:
     _application = QApplication.instance() or QApplication([])

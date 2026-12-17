@@ -17,6 +17,7 @@ from portprotonqt.theme_manager import (
     _is_valid_theme_name,
     _read_theme_parent_name,
     load_dms_palette,
+    load_theme,
 )
 
 
@@ -821,6 +822,13 @@ class TestThemeStylesIntegrity:
 
         assert "color_preloader" in content
         assert "TRANSPARENT_BACKGROUND_STYLE" in content
+
+    @pytest.mark.parametrize("theme_name", ["standart-light", "classic-light"])
+    def test_light_theme_disabled_icons_use_visible_color(self, theme_name: str):
+        theme = load_theme(theme_name)
+
+        assert theme.ICON_COLORS["*_disabled"] == theme.color_disabled_text
+        assert theme.ICON_COLORS["*_disabled"] != theme.color_bg
 
 
 # === Integration: all theme .py files are valid Python ===

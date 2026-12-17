@@ -39,6 +39,7 @@ color_text_accent_hover = "#F8F9FC"
 color_surface_light = "#d2d3db"
 color_surface_mid = "#9394a5"
 color_text_dark = "#212529"
+color_disabled_text = "#777a84"
 color_detail_overlay = "rgba(220, 222, 226, 0.40)"
 color_detail_line = "rgba(0,0,0,0.12)"
 
@@ -52,7 +53,7 @@ ICON_COLORS = {
     "*_hover": color_text,
     "*_pressed": color_text,
     "*_focused": color_text,
-    "*_disabled": color_text,
+    "*_disabled": color_disabled_text,
 }
 
 # === Card Animation (glow) ===
