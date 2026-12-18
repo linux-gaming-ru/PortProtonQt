@@ -215,11 +215,11 @@ def test_run_after_batch_is_created_next_to_exe() -> None:
     assert 'run_after_dir="$(dirname "${PW_EXE_FILE}")"' in helper
     assert 'pw_exe_file_win="$("${WINELOADER}" winepath -w "${PW_EXE_FILE}"' in helper
     assert "chcp 65001 >nul" in helper
-    assert 'start "" "%PW_RUN_AFTER_MAIN_PATH%" ${LAUNCH_PARAMETERS}' in helper
+    assert r'start "" "%PW_RUN_AFTER_MAIN_PATH%" ${LAUNCH_PARAMETERS//\\\\/\\}' in helper
     assert 'start "" "%PW_RUN_AFTER_SECOND_PATH%"' in helper
     assert 'PW_RUN_AFTER_MAIN_PATH="${pw_exe_file_win}"' in helper
     assert 'PW_RUN_AFTER_SECOND_PATH="${run_after_first_win}"' in helper
-    assert 'LAUNCH_PARAMETERS="" proxy_launch_parameters="" \\' in helper
+    assert 'PW_RUN_AFTER_EXE="" LAUNCH_PARAMETERS="" \\' in helper
     assert 'pw_run "${PW_VD_TMP[@]}" "${run_after_bat}"' in helper
 
 

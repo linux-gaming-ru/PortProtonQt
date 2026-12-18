@@ -49,6 +49,23 @@ from portprotonqt.dialogs.settings_vkbasalt import VkBasaltSettingsMixin
 _application = QApplication.instance() or QApplication([])
 
 
+@pytest.mark.parametrize("key", ["LAUNCH_PARAMETERS", "PW_RUN_AFTER_EXE"])
+def test_ppdb_settings_display_decodes_escaping(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    from PySide6.QtCore import QProcess
+    from portprotonqt.dialogs import settings_dialog as module
+
+    monkeypatch.setattr(module, "_get_numa_nodes", lambda: [])
+    dialog = MagicMock(user_conf=False, game_source="local", plugins_ver=None)
+    dialog.toggle_settings = {}
+    dialog.lg_dist_aliases = {}
+    saved = r'\"Z:\\\\My Game\\\\game.exe\" \$HOME \`literal\`'
+    dialog.sender.return_value.readAllStandardOutput.return_value = QByteArray(f"{key}={saved}".encode())
+
+    module.ExeSettingsDialog.on_show_ppdb_finished(dialog, 0, QProcess.ExitStatus.NormalExit)
+
+    assert dialog.current_settings[key] == r'"Z:\My Game\game.exe" $HOME `literal`'
+
+
 @pytest.mark.parametrize("machine, blocked", [("aarch64", True), ("arm64", True), ("x86_64", False)])
 @pytest.mark.parametrize("user_conf", [False, True])
 def test_bundled_dxvk_vkd3d_setting_is_locked_on_arm64(

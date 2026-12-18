@@ -124,8 +124,8 @@ def _normalize_prefix_directories(prefixes_dir):
 
 
 def _format_setting_value_for_display(value: str) -> str:
-    """Hide shell-escaped quotes in GUI fields."""
-    return value.replace('\\"', '"')
+    """Decode PPDB escaping for display in GUI fields."""
+    return re.sub(r'\\{4}|\\([\\"$`])', lambda match: match[1] or '\\', value)
 
 
 def _get_numa_nodes() -> dict[str, str]:
