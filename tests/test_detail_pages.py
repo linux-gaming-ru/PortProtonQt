@@ -814,6 +814,29 @@ def test_hltb_search_accepts_token_without_optional_pair(
     assert request["headers"].get("x-hp-val") == hp_fields.get("hpVal")
 
 
+def test_hltb_search_stops_on_html_initialization(monkeypatch: MonkeyPatch) -> None:
+    from requests import Response
+
+    from portprotonqt import howlongtobeat_api
+
+    monkeypatch.setattr(howlongtobeat_api.proxy_config, "get_proxy", lambda: {})
+    client = howlongtobeat_api.HTTPClient()
+    assert client.session.headers["User-Agent"] == "PortProtonQt"
+    response = Response()
+    response.status_code = 200
+    response.headers["Content-Type"] = "text/html"
+    response._content = b"<html>Client Challenge</html>"
+    session = MagicMock()
+    session.get.return_value = response
+    warning = MagicMock()
+    monkeypatch.setattr(client, "session", session)
+    monkeypatch.setattr(howlongtobeat_api.logger, "warning", warning)
+
+    assert client.search_games("Control") is None
+    session.post.assert_not_called()
+    assert warning.call_args.args[1:] == (200, "text/html")
+
+
 def test_native_detail_cover_shows_linux_source_corner() -> None:
     from PySide6.QtWidgets import QApplication, QFrame
 

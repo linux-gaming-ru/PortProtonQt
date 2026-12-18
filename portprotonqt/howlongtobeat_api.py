@@ -36,7 +36,7 @@ class HTTPClient:
         self.timeout = timeout
         self.session = requests.Session()
         self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'User-Agent': 'PortProtonQt',
             'Accept': 'application/json',
             'Origin': self.BASE_URL.rstrip('/'),
             'referer': self.BASE_URL
@@ -53,10 +53,17 @@ class HTTPClient:
                 timeout=self.timeout
             )
             response.raise_for_status()
-            data = response.json()
         except requests.RequestException as exc:
             status = exc.response.status_code if exc.response is not None else type(exc).__name__
             logger.warning("HLTB initialization failed: %s", status)
+            return None
+        try:
+            data = response.json()
+        except requests.exceptions.JSONDecodeError:
+            logger.warning(
+                "HLTB initialization expected JSON, got HTTP %s (Content-Type: %r)",
+                response.status_code, response.headers.get("Content-Type"),
+            )
             return None
         token = data.get("token") if isinstance(data, dict) else None
         if not isinstance(token, str) or not token:
