@@ -9,7 +9,7 @@ msgstr ""
 "Project-Id-Version: PortProtonQt 0.1.1\n"
 "Report-Msgid-Bugs-To: support@linux-gaming.ru\n"
 "POT-Creation-Date: 2026-06-18 23:41+0500\n"
-"PO-Revision-Date: 2026-12-12 11:42+0000\n"
+"PO-Revision-Date: 2026-12-16 15:37+0000\n"
 "Last-Translator: Rubin13 <rubin13@noreply.codeberg.org>\n"
 "Language-Team: German <https://translate.codeberg.org/projects/portprotonqt/"
 "portprotonqt/de/>\n"
@@ -18,7 +18,7 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.11.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "Generated-By: Babel 2.18.0\n"
 
 msgid ""
@@ -154,13 +154,11 @@ msgstr "Datei konnte nicht umbenannt werden: {error}"
 msgid "Select multiple"
 msgstr "Mehrere auswählen"
 
-#, fuzzy
 msgid "Restore card"
-msgstr "Ansicht öffnen"
+msgstr "Titelbild wiederherstellen"
 
-#, fuzzy
 msgid "Hide card"
-msgstr "Ansicht öffnen"
+msgstr "Titelbild ausblenden"
 
 msgid "Delete from PortProton"
 msgstr "Von PortProton löschen"
@@ -858,34 +856,33 @@ msgid "Force the Wine sound driver for this executable."
 msgstr "Erzwinge den Wine-Soundtreiber für diese ausführbare Datei."
 
 msgid "Stock FEX"
-msgstr ""
+msgstr "Standard FEX"
 
-#, fuzzy
 msgid "Stability"
-msgstr "Stable"
+msgstr "Stabilität"
 
-#, fuzzy
 msgid "Compatibility"
-msgstr "Kompatibilitätsbericht"
+msgstr "Kompatibilität"
 
 msgid "Intermediate"
-msgstr ""
+msgstr "Mittlere"
 
 msgid "Performance"
 msgstr "Leistung"
 
-#, fuzzy
 msgid "Extreme"
-msgstr "Thema"
+msgstr "Höchste"
 
-#, fuzzy
 msgid "FEX preset"
-msgstr "Voreinstellungen"
+msgstr "FEX-Voreinstellung"
 
 msgid ""
 "Stock FEX uses the settings bundled with Proton. Other presets override "
 "FEX settings for this launch."
 msgstr ""
+"Die Standard-FEX-Konfiguration verwendet die mit Proton mitgelieferten "
+"Einstellungen. Andere Voreinstellungen überschreiben für diesen Start die "
+"FEX-Einstellungen."
 
 msgid "just now"
 msgstr "Soeben"
@@ -953,16 +950,14 @@ msgstr "Keine aktuellen Spiele"
 msgid "No favorites"
 msgstr "Keine Favoriten"
 
-#, fuzzy
 msgid "Space"
-msgstr "Gespeichert"
+msgstr "Leertaste"
 
 msgid "Clear"
 msgstr "Zurücksetzen"
 
-#, fuzzy
 msgid "Hide"
-msgstr "Versteckt"
+msgstr "Verstecken"
 
 msgid "Debug log mode was launched"
 msgstr "Der Debug-Protokollmodus wurde gestartet"
@@ -2145,7 +2140,7 @@ msgid "Libraries"
 msgstr "Bibliotheken"
 
 msgid "DLLs"
-msgstr ""
+msgstr "DLLs"
 
 msgid "Winetricks not found. Please try again."
 msgstr "Winetricks wurde nicht gefunden. Bitte versuche es erneut."
@@ -2160,7 +2155,7 @@ msgid "Components installed successfully."
 msgstr "Komponenten erfolgreich installiert."
 
 msgid "Terminal Color Scheme"
-msgstr ""
+msgstr "Terminal-Farbschema"
 
 msgid "Launched"
 msgstr "Gestartet"
@@ -2442,13 +2437,11 @@ msgstr "Endlose horizontale Karten"
 msgid "Layout"
 msgstr "Layout"
 
-#, fuzzy
 msgid "Show hidden cards"
-msgstr "Ansicht öffnen"
+msgstr "Versteckte Titelbilder anzeigen"
 
-#, fuzzy
 msgid "Show library"
-msgstr "Sammlung"
+msgstr "Sammlung anzeigen"
 
 #, python-brace-format
 msgid ""
@@ -2712,19 +2705,16 @@ msgid "Suspend"
 msgstr "Ruhemodus"
 
 msgid "NetworkManager Wi-Fi device not found"
-msgstr ""
+msgstr "NetworkManager: WLAN-Gerät nicht gefunden"
 
-#, fuzzy
 msgid "Bluetooth adapter not found"
-msgstr "Bluetooth-PIN-Code"
+msgstr "Bluetooth-Adapter nicht gefunden"
 
-#, fuzzy
 msgid "Storage management is not available"
-msgstr "Der Pfad zur ausführbaren Datei ist nicht verfügbar."
+msgstr "Speicherverwaltung ist nicht verfügbar"
 
-#, fuzzy
 msgid "Audio management is not available"
-msgstr "Der Pfad zur ausführbaren Datei ist nicht verfügbar."
+msgstr "Audioverwaltung ist nicht verfügbar"
 
 msgid "Selected"
 msgstr "Ausgewählt"
