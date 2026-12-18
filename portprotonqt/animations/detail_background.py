@@ -2,16 +2,19 @@
 
 import math
 from random import Random
+from time import monotonic
 from weakref import WeakKeyDictionary
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QMouseEvent,
     QPainter,
     QPainterPath,
     QPen,
     QRadialGradient,
+    QTransform,
 )
 from PySide6.QtWidgets import QWidget
 
@@ -53,7 +56,7 @@ class DetailBackgroundAnimations:
         if effect == "snow":
             random = Random(0)
             state["flakes"] = [
-                (random.random(), random.random(), random.random())
+                (random.random(), random.random(), random.random(), self._snowflake_path(random))
                 for _ in range(config[effect].get("count", 0))
             ]
         self._states[page] = state
@@ -64,6 +67,8 @@ class DetailBackgroundAnimations:
 
         page.paintEvent = paint_event
         if animated:
+            if effect == "snow" and config[effect].get("easter_egg"):
+                self._enable_snow_clicks(page, state)
             self._start_timer(page, state)
         return True
 
@@ -77,6 +82,30 @@ class DetailBackgroundAnimations:
             timer.stop()
             timer.deleteLater()
         page.paintEvent = state["original_paint"]
+        if "original_press" in state:
+            page.mousePressEvent = state["original_press"]
+
+    def _enable_snow_clicks(self, page: QWidget, state: dict) -> None:
+        state["original_press"] = page.mousePressEvent
+        state["snow_hits"] = []
+        broken = state["broken_flakes"] = {}
+        padding = state["config"]["snow"]["easter_egg"]["hit_padding"]
+
+        def mouse_press(event: QMouseEvent) -> None:
+            if event.button() == Qt.MouseButton.LeftButton:
+                for index, cycle, center, radius in reversed(state["snow_hits"]):
+                    if index in broken:
+                        continue
+                    offset = event.position() - center
+                    if QPointF.dotProduct(offset, offset) <= (radius + padding) ** 2:
+                        broken[index] = cycle
+                        state["snow_burst"] = (center, monotonic())
+                        page.update()
+                        event.accept()
+                        return
+            state["original_press"](event)
+
+        page.mousePressEvent = mouse_press
 
     def _start_timer(self, page: QWidget, state: dict) -> None:
         config = state["config"]
@@ -114,19 +143,78 @@ class DetailBackgroundAnimations:
     def _paint_snow(self, painter: QPainter, rect: QRectF, state: dict) -> None:
         config = state["config"]["snow"]
         color = QColor(config["color"])
-        painter.setPen(Qt.PenStyle.NoPen)
+        pen = QPen(color)
+        pen.setWidthF(config.get("line_width", pen.widthF()))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         phase = state["phase"]
-        for x, y, depth in state["flakes"]:
+        hits = state.get("snow_hits")
+        broken = state.get("broken_flakes")
+        if hits is not None:
+            hits.clear()
+        for index, (x, y, depth, shape) in enumerate(state["flakes"]):
             radius = config["radius_min"] + depth * config["radius_range"]
             drift = config["drift"] * math.sin(math.tau * (y + phase))
-            fall = phase * (1 + depth) * config["fall_speed"]
+            fall = y + phase * (1 + depth) * config["fall_speed"]
+            cycle = math.floor(fall)
+            if broken is not None and index in broken:
+                if broken[index] == cycle:
+                    continue
+                del broken[index]
             position = QPointF(
                 ((x + drift) % 1.0) * rect.width(),
-                ((y + fall) % 1.0) * (rect.height() + 2 * radius) - radius,
+                (fall - cycle) * (rect.height() + 2 * radius) - radius,
             )
             color.setAlphaF(config["opacity"] * (1 + depth) / 2)
-            painter.setBrush(color)
-            painter.drawEllipse(position, radius, radius)
+            pen.setColor(color)
+            painter.setPen(pen)
+            transform = QTransform.fromTranslate(position.x(), position.y())
+            transform.scale(radius, radius)
+            painter.drawPath(transform.map(shape))
+            if hits is not None:
+                hits.append((index, cycle, position, radius))
+        if "snow_burst" in state:
+            self._paint_snow_burst(painter, state)
+
+    @staticmethod
+    def _snowflake_path(random: Random) -> QPainterPath:
+        path = QPainterPath()
+        arm_count = 6
+        rotation = random.uniform(0, math.tau / arm_count)
+        branch_levels = (0.43, 0.60, 0.76)
+        branches = random.sample(branch_levels, random.randint(1, len(branch_levels)))
+        branch_length = random.uniform(0.13, 0.21)
+        for arm in range(arm_count):
+            angle = rotation + math.tau * arm / arm_count
+            axis = QPointF(math.cos(angle), math.sin(angle))
+            side = QPointF(-axis.y(), axis.x()) * branch_length
+            path.moveTo(QPointF())
+            path.lineTo(axis)
+            for level in branches:
+                joint = axis * level
+                tip = axis * (level + branch_length)
+                path.moveTo(tip - side)
+                path.lineTo(joint)
+                path.lineTo(tip + side)
+        return path
+
+    def _paint_snow_burst(self, painter: QPainter, state: dict) -> None:
+        config = state["config"]["snow"]["easter_egg"]
+        center, started = state["snow_burst"]
+        progress = (monotonic() - started) / config["duration_seconds"]
+        if progress >= 1:
+            del state["snow_burst"]
+            return
+        color = QColor(config["color"])
+        color.setAlphaF(1 - progress)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        distance = config["spread"] * progress
+        radius = config["spark_radius"] * (1 - progress)
+        for index in range(config["spark_count"]):
+            angle = math.tau * index / config["spark_count"]
+            offset = QPointF(math.cos(angle) * distance, math.sin(angle) * distance)
+            painter.drawEllipse(center + offset, radius, radius)
 
     def _paint_diagnostics(
         self, painter: QPainter, rect: QRectF, state: dict,

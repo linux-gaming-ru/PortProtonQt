@@ -534,6 +534,52 @@ class TestDetailBackgroundAnimations:
         timer.start.assert_called_once()
         assert manager._states[page]["timer"] is timer
 
+    def test_christmas_snow_click_bursts_on_detail_page_only(self, monkeypatch: MonkeyPatch) -> None:
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+
+        import portprotonqt.theme_manager as theme_manager
+
+        themes_dir = Path(theme_manager.__file__).parent / "themes"
+        monkeypatch.setattr(theme_manager, "THEMES_DIRS", [str(themes_dir), str(themes_dir)])
+        app = QApplication.instance() or QApplication([])
+        theme = theme_manager.load_theme("christmas")
+        assert getattr(theme, "LIBRARY_BACKGROUND", None) is None
+        clock = MagicMock(return_value=10.0)
+        monkeypatch.setattr("portprotonqt.animations.detail_background.monotonic", clock)
+        manager = DetailBackgroundAnimations()
+        page = QWidget()
+        page.mousePressEvent = original_press = MagicMock()
+        page.resize(800, 600)
+        assert manager.setup(page, _make_palette(["#111"]), theme)
+        page.show()
+        app.processEvents()
+        state = manager._states[page]
+        assert len({shape.elementCount() for _, _, _, shape in state["flakes"]}) == 3
+        index, _, center, _ = next(
+            hit for hit in state["snow_hits"] if page.rect().contains(hit[2].toPoint())
+        )
+        QTest.mouseClick(page, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
+        QTest.mouseClick(page, Qt.MouseButton.RightButton, pos=center.toPoint())
+        assert original_press.call_count == 2
+        assert "snow_burst" not in state
+        QTest.mouseClick(page, Qt.MouseButton.LeftButton, pos=center.toPoint())
+        assert state["snow_burst"] == (center, 10.0)
+        assert original_press.call_count == 2
+        clock.return_value = 10.2
+        with_burst = page.grab().toImage()
+        clock.return_value = 11.0
+        assert page.grab().toImage() != with_burst
+        assert "snow_burst" not in state
+        assert {hit[0] for hit in state["snow_hits"]} == set(range(len(state["flakes"]))) - {index}
+        state["phase"] += 1 / state["config"]["snow"]["fall_speed"]
+        page.grab()
+        assert index in {hit[0] for hit in state["snow_hits"]}
+        manager.remove(page)
+        assert page.mousePressEvent is original_press
+        page.close()
+
     def test_incomplete_effect_config_is_not_installed(self):
         manager = DetailBackgroundAnimations()
         page = MagicMock()
