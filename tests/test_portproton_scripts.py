@@ -95,9 +95,9 @@ def test_run_after_batch_is_created_next_to_exe() -> None:
     assert 'run_after_dir="$(dirname "${PW_EXE_FILE}")"' in helper
     assert 'pw_exe_file_win="$("${WINELOADER}" winepath -w "${PW_EXE_FILE}"' in helper
     assert "chcp 65001 >nul" in helper
-    assert 'start "" "%PW_RUN_AFTER_MAIN_PATH%" ${LAUNCH_PARAMETERS}' in helper
+    assert r'start "" "%PW_RUN_AFTER_MAIN_PATH%" ${LAUNCH_PARAMETERS//\\\\/\\}' in helper
     assert 'start "" "%PW_RUN_AFTER_SECOND_PATH%"' in helper
-    assert 'LAUNCH_PARAMETERS="" proxy_launch_parameters="" \\' in helper
+    assert 'PW_RUN_AFTER_EXE="" LAUNCH_PARAMETERS="" \\' in helper
     assert 'pw_run "${PW_VD_TMP[@]}" "${run_after_bat}"' in helper
 
 
@@ -180,6 +180,44 @@ def test_user_conf_get_without_name_lists_active_values(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == 'PW_USE_ESYNC="1"\n'
+
+
+@mark.parametrize("existing", [False, True])
+def test_gui_launch_arguments_round_trip(tmp_path: Path, existing: bool) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
+    writer = helper.split("edit_db_from_gui () {", 1)[1].split("\n}", 1)[0]
+    runner = helper.split("pw_run () {", 1)[1].split("export -f pw_run", 1)[0]
+    ppdb = tmp_path / "larp.exe.ppdb"
+    ppdb.write_text('export LAUNCH_PARAMETERS="old"\nexport FILE_DESCRIPTION="old"\n' if existing else "")
+    game = r"Z:\Games\Игра с пробелами\game_scarlett_master.exe"
+    (tmp_path / "larp.exe").touch()
+    script = "edit_db_from_gui () {" + writer + "\n}\npw_run () {" + runner + '''
+check_variables () { :; }
+print_info () { :; }
+wait_wineserver () { :; }
+pw_launch_wrapper () { printf '%s\\0' "$@" > "$PATH_TO_GAME/argv"; }
+PATH_TO_GAME="$1"
+PW_TMPFS_PATH="$1"
+PW_LOG_FILE="$1/wine.log"
+WINELOADER=wine
+PORTWINE_DB_FILE="$1/larp.exe.ppdb"
+LAUNCH_PARAMETERS="$2"
+FILE_DESCRIPTION="$3"
+edit_db_from_gui LAUNCH_PARAMETERS FILE_DESCRIPTION && . "$PORTWINE_DB_FILE" && pw_run larp.exe || exit $?
+printf '%s' "$FILE_DESCRIPTION" > "$PATH_TO_GAME/description"
+'''
+    description = 'Larp "$HOME & | `literal`"'
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", str(tmp_path),
+         f'run "{game}" --execute "$HOME & | `literal`" "" *.exe', description],
+        env={"PATH": os.defpath}, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "description").read_text() == description
+    argv = (tmp_path / "argv").read_text().split("\0")
+    assert argv[argv.index("wine") + 1:-1] == [
+        "larp.exe", "run", game, "--execute", "$HOME & | `literal`", "", "*.exe",
+    ]
 
 
 @mark.parametrize("runtime,logging", [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")])
