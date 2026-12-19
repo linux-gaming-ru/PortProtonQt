@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          set -- build-essential ca-certificates cmake meson ninja-build pkg-config nasm xz-utils libvulkan-dev libdrm-dev libwayland-dev libx11-dev git curl wget nodejs npm
+          set -- build-essential ca-certificates cmake meson ninja-build pkg-config nasm xz-utils libvulkan-dev libdrm-dev libva-dev libwayland-dev libx11-dev git curl wget nodejs npm
           apt-get update -o APT::Update::Error-Mode=any && apt-get install -y "$@"
 
       - name: Set up Node.js
@@ -130,34 +130,6 @@ jobs:
           cmake --build /tmp/static-deps/jxl-build --parallel "$(nproc)"
           cmake --install /tmp/static-deps/jxl-build
 
-      - name: Build static libva libraries
-        run: |
-          libva_version=2.17.0
-          curl --fail --location --max-time 120 \
-              "https://codeload.github.com/intel/libva/tar.gz/refs/tags/${libva_version}" \
-              -o /tmp/libva.tar.gz
-          mkdir -p /tmp/static-deps/src/libva
-          tar -xzf /tmp/libva.tar.gz -C /tmp/static-deps/src/libva --strip-components=1
-          libdrm_static=$(find /usr/lib -name libdrm.a -print -quit)
-          libdrm_pc=$(find /usr/lib -name libdrm.pc -print -quit)
-          cp "$libdrm_static" /tmp/static-deps/install/lib/
-          sed -e 's|^prefix=.*|prefix=/tmp/static-deps/install|' \
-              -e 's|^libdir=.*|libdir=${prefix}/lib|' \
-              -e 's|^includedir=.*|includedir=/usr/include|' \
-              "$libdrm_pc" > /tmp/static-deps/install/lib/pkgconfig/libdrm.pc
-          sed -i 's/shared_library(/library(/g' /tmp/static-deps/src/libva/va/meson.build
-          PKG_CONFIG_PATH=/tmp/static-deps/install/lib/pkgconfig \
-              meson setup /tmp/static-deps/libva-build /tmp/static-deps/src/libva \
-              --prefix=/tmp/static-deps/install --libdir=lib \
-              --default-library=static -Dbuildtype=release \
-              -Ddriverdir=/usr/lib/x86_64-linux-gnu/dri:/usr/lib64/dri:/usr/lib/dri \
-              -Dwith_x11=no -Dwith_glx=no -Dwith_wayland=no \
-              -Ddisable_drm=false -Denable_docs=false
-          PKG_CONFIG_PATH=/tmp/static-deps/install/lib/pkgconfig \
-              meson compile -C /tmp/static-deps/libva-build
-          PKG_CONFIG_PATH=/tmp/static-deps/install/lib/pkgconfig \
-              meson install -C /tmp/static-deps/libva-build
-
       - name: Build static FFmpeg libraries
         run: |
           ffmpeg_version=8.0
@@ -213,7 +185,7 @@ jobs:
             done
           done
 
-      - name: Verify gamepad and media dependencies are static
+      - name: Verify native library linkage
         run: |
           set -eu
           for library in build-aux/lib/libportprotonqt_gamepad.so build-aux/lib/libportprotonqt_media.so; do
@@ -225,6 +197,13 @@ jobs:
               fi
               if printf '%s\n' "$dependencies" | grep -q 'not found'; then
                   echo "$library has unresolved shared-library dependencies" >&2
+                  exit 1
+              fi
+          done
+          media_dependencies=$(readelf -d build-aux/lib/libportprotonqt_media.so)
+          for soname in libva.so.2 libva-drm.so.2; do
+              if ! printf '%s\n' "$media_dependencies" | grep -Fq "[$soname]"; then
+                  echo "Media backend must use the host $soname" >&2
                   exit 1
               fi
           done

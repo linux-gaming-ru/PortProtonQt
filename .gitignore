@@ -38,6 +38,9 @@ Thumbs.db
 .ropeproject
 .zed
 
+# Locally built native libraries
+portprotonqt/libportprotonqt_*.so
+
 # Compiled gettext catalogs
 portprotonqt/locales/*/LC_MESSAGES/*.mo
 
