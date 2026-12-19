@@ -21,6 +21,7 @@ jobs:
       - name: Install dependencies
         run: |
           set -- build-essential ca-certificates cmake meson ninja-build pkg-config nasm xz-utils libvulkan-dev libdrm-dev libva-dev libwayland-dev libx11-dev git curl wget nodejs npm
+          set -- "$@" libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libpulse-dev libsndio-dev
           apt-get update -o APT::Update::Error-Mode=any && apt-get install -y "$@"
 
       - name: Set up Node.js
@@ -61,6 +62,11 @@ jobs:
               -DCMAKE_INSTALL_LIBDIR=lib \
               -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
               -DSDL_UNIX_CONSOLE_BUILD=ON \
+              -DSDL_ALSA=ON -DSDL_ALSA_SHARED=ON \
+              -DSDL_JACK=ON -DSDL_JACK_SHARED=ON \
+              -DSDL_PIPEWIRE=ON -DSDL_PIPEWIRE_SHARED=ON \
+              -DSDL_PULSEAUDIO=ON -DSDL_PULSEAUDIO_SHARED=ON \
+              -DSDL_SNDIO=ON -DSDL_SNDIO_SHARED=ON \
               -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF
           cmake --build /tmp/static-deps/sdl3-build --parallel "$(nproc)"
           cmake --install /tmp/static-deps/sdl3-build
