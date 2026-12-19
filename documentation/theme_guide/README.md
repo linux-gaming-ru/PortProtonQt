@@ -1005,7 +1005,7 @@ Place UI sound effects in the theme's `sounds/` directory. File names must match
 | `gamepad_connect` | Connecting a gamepad |
 | `gamepad_off` | Disconnecting a gamepad |
 
-Use PCM WAV, MP3, or OGG (Vorbis or Opus), for example `sounds/navigate.ogg`. If a theme provides multiple versions of the same event, the lookup order is `.wav`, `.mp3`, `.ogg`.
+Use PCM WAV, MP3, Ogg Vorbis, or Ogg Opus, for example `sounds/navigate.opus`. If a theme provides multiple versions of the same event, the lookup order is `.wav`, `.mp3`, `.ogg`, `.opus`.
 
 Sounds are inherited per event. A child theme can override only `navigate`; missing events are resolved through its parent chain up to `standart`.
 

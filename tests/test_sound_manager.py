@@ -203,7 +203,12 @@ def test_mp3_override_and_wav_priority(tmp_path: Path) -> None:
     assert manager._find_sound_path("click") == mp3
     mp3.write_bytes(b"bad")
     assert manager._find_sound_path("click") == ogg
+    opus = child / "click.opus"
+    opus.write_bytes(ogg.read_bytes())
+    assert manager._find_sound_path("click") == ogg
     ogg.write_bytes(b"bad")
+    assert manager._find_sound_path("click") == opus
+    opus.write_bytes(b"bad")
     assert manager._find_sound_path("click") == parent
 
 

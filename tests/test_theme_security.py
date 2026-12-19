@@ -479,6 +479,16 @@ class TestSoundSafety:
         sound.write_bytes(page + b"\x80theora\0")
         assert not check_theme_directory_safety(str(tmp_path))
 
+    def test_opus_extension_requires_opus_packet(self, tmp_path: Path) -> None:
+        sound = tmp_path / "click.opus"
+        page = b"OggS\0\x02" + bytes(20) + b"\x01\x08"
+        sound.write_bytes(page + b"OpusHead")
+        assert is_safe_sound_file(str(sound))
+        assert check_theme_directory_safety(str(tmp_path))
+        sound.write_bytes(page + b"\x01vorbis\0")
+        assert not is_safe_sound_file(str(sound))
+        assert not check_theme_directory_safety(str(tmp_path))
+
     def test_rejects_invalid_ogg_header(self, tmp_path: Path) -> None:
         sound = tmp_path / "sound.ogg"
         sound.write_bytes(b"OggS" + b"\x00" * 32)

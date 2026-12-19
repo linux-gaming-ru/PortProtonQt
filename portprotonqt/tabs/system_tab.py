@@ -293,7 +293,7 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
             self.bluetoothEnabledCheckBox,
             self.storageTable,
             self.audioSinksTable,
-            self.systemRebootButton,
+            getattr(self, "systemReturnToDesktopButton", self.systemLogoutButton),
         ]
         self.systemSectionWifiIndex = 0
         self.systemSectionVpnIndex = 1

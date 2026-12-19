@@ -2629,6 +2629,28 @@ def test_system_action_uses_loginctl_with_elogind(monkeypatch: MonkeyPatch) -> N
 
     assert calls == [("loginctl", ["suspend"])]
 
+@mark.parametrize("show_desktop_button", [False, True])
+def test_system_power_focus_targets_first_button(show_desktop_button: bool) -> None:
+    window = MagicMock(spec=MainWindowSystemTabMixin)
+    window.wirelessEnabledCheckBox = MagicMock()
+    window.vpnTable = MagicMock()
+    window.bluetoothEnabledCheckBox = MagicMock()
+    window.storageTable = MagicMock()
+    window.audioSinksTable = MagicMock()
+    window.systemSectionStack = MagicMock()
+    window.systemScrollArea = MagicMock()
+    window.systemLogoutButton = MagicMock()
+    first_button = window.systemLogoutButton
+    if show_desktop_button:
+        window.systemReturnToDesktopButton = first_button = MagicMock()
+
+    MainWindowSystemTabMixin._finalizeSystemTabLayout(
+        window, MagicMock(), MagicMock(), MagicMock(), MagicMock()
+    )
+
+    assert window.systemSectionFocusTargets[window.systemSectionPowerIndex] is first_button
+
+
 @mark.parametrize(
     ("command", "expected"),
     [

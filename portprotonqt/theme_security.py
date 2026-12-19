@@ -12,7 +12,7 @@ logger = get_logger(__name__)
 MAX_THEME_PY_FILE_SIZE = 512 * 1024
 MAX_AST_NODES = 20000
 MAX_SOUND_FILE_SIZE = 20 * 1024 * 1024
-SOUND_EXTENSIONS = (".wav", ".mp3", ".ogg")
+SOUND_EXTENSIONS = (".wav", ".mp3", ".ogg", ".opus")
 
 
 class ThemeSecurityChecker:
@@ -654,7 +654,7 @@ def is_safe_sound_file(file_path: str) -> bool:
             return False
         with open(file_path, "rb") as sound_file:
             header = sound_file.read(27)
-            if ext == ".ogg":
+            if ext in (".ogg", ".opus"):
                 # The first Ogg packet follows the page header and segment table.
                 if len(header) != 27 or not header.startswith(b"OggS\x00\x02"):
                     return False
@@ -679,8 +679,8 @@ def is_safe_sound_file(file_path: str) -> bool:
     is_valid = False
     if ext == ".wav":
         is_valid = header.startswith(b"RIFF") and header[8:12] == b"WAVE"
-    elif ext == ".ogg":
-        is_valid = header.startswith((b"\x01vorbis", b"OpusHead"))
+    elif ext in (".ogg", ".opus"):
+        is_valid = header == b"OpusHead" or (ext == ".ogg" and header.startswith(b"\x01vorbis"))
     elif len(header) >= 4:
         # MPEG-1/2/2.5 Layer III sync, excluding reserved bitrate and sample rate.
         is_valid = (header[0] == 0xFF and header[1] & 0xFE in (0xFA, 0xF2, 0xE2)
