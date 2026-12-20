@@ -289,20 +289,26 @@ class MainWindow(
         self.gamepad_tooltip_timer.start(max(2500, min(12000, 1500 + len(text) * 30)))
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        if isinstance(obj, QWidget) and hasattr(self, "_cursor_timer"):
-            if event.type() == QEvent.Type.Polish:
+        if not isinstance(obj, QWidget):
+            return super().eventFilter(obj, event)
+        event_type = event.type()
+        if hasattr(self, "_cursor_timer"):
+            if event_type == QEvent.Type.Polish:
                 obj.setMouseTracking(True)
-            if event.type() in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress):
+            if event_type in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress):
                 if self.isFullScreen() and self.isVisible() and not self.isMinimized() and display_config.get_hide_cursor():
                     if self._cursor_hidden:
                         QApplication.restoreOverrideCursor()
                         self._cursor_hidden = False
                     self._cursor_timer.start(self.theme.cursorHideTimeoutMs)
-        if isinstance(obj, QWidget) and obj in getattr(self, "_gamepad_tooltip_map", {}):
-            if event.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):
-                self._show_gamepad_tooltip(True, self._gamepad_tooltip_map[obj], obj)
-            elif event.type() in (QEvent.Type.Leave, QEvent.Type.FocusOut, QEvent.Type.MouseButtonPress):
-                self._show_gamepad_tooltip(False)
+        if event_type in (QEvent.Type.Enter, QEvent.Type.FocusIn, QEvent.Type.Leave,
+                          QEvent.Type.FocusOut, QEvent.Type.MouseButtonPress):
+            tooltips = getattr(self, "_gamepad_tooltip_map", {})
+            if obj in tooltips:
+                if event_type in (QEvent.Type.Enter, QEvent.Type.FocusIn):
+                    self._show_gamepad_tooltip(True, tooltips[obj], obj)
+                else:
+                    self._show_gamepad_tooltip(False)
         return super().eventFilter(obj, event)
 
     def _get_var_default_setting(self, key: str, fallback: str) -> str:
@@ -1261,8 +1267,12 @@ class MainWindow(
             self._native_games_callback([])
             return
         completed = []
+        callback = self._native_games_callback
+        economy_mode = ui_config.get_economy_mode()
 
         def on_info(info: dict, game: tuple) -> None:
+            if getattr(self, "_shutdown_started", False):
+                return
             updated = list(game)
             updated[1] = info.get("description", "") or game[1]
             updated[2] = game[2] or info.get("cover", "")
@@ -1270,33 +1280,42 @@ class MainWindow(
             updated[4] = info.get("controller_support", "")
             completed.append(tuple(updated))
             if len(completed) == len(games):
-                self._native_games_callback(completed)
+                callback(completed)
+
+        def request_info(game: tuple) -> None:
+            def deliver(info: dict) -> None:
+                QTimer.singleShot(0, self, lambda: on_info(info, game))
+
+            try:
+                if economy_mode:
+                    deliver(get_cached_steam_game_info(game[0], game[5]))
+                else:
+                    get_steam_game_info_async(game[0], game[5], deliver)
+            except Exception:
+                logger.exception("Failed to read metadata for native game %s", game[0])
+                deliver({})
 
         for game in games:
-            if ui_config.get_economy_mode():
-                on_info(get_cached_steam_game_info(game[0], game[5]), game)
-            else:
-                get_steam_game_info_async(game[0], game[5], lambda info, game=game: on_info(info, game))
+            _METADATA_LOOKUPS.start(lambda current=game: request_info(current))
 
     def _load_gog_games_async(self, callback: Callable[[list[tuple]], None]) -> None:
         api = getattr(self, "gog_api", None) or GOGAPI()
-        installed = api.load_installed()
         only_installed = not getattr(self, "_show_hidden_cards", False) and game_config.get_only_installed()
-        library = [game for game in api.load_library() if game.get("app_id")]
-        if self._upgrade_legacy_gog_library(api, library, callback):
-            return
-        if only_installed:
-            library = [
-                game for game in library
-                if api.is_game_installed(str(game["app_id"]), installed)
-            ]
+        installed: dict[str, dict] = {}
+        library: list[dict] = []
         games = []
-        if not library:
-            callback(games)
-            return
         from portprotonqt.time_utils import get_statistics_path
-        statistics_file = get_statistics_path()
+        statistics_file = ""
         processed_count = 0
+
+        def load_catalog() -> tuple[dict[str, dict], list[dict], set[str]]:
+            installed_games = api.load_installed()
+            catalog = [game for game in api.load_library() if game.get("app_id")]
+            installed_ids = {
+                str(game["app_id"]) for game in catalog
+                if only_installed and api.is_game_installed(str(game["app_id"]), installed_games)
+            }
+            return installed_games, catalog, installed_ids
 
         def build_game(game: dict, steam_info: dict) -> tuple | None:
             app_id = str(game.get("app_id", ""))
@@ -1345,7 +1364,22 @@ class MainWindow(
                 return
             _queue_metadata_lookup(lambda: build_game(game, steam_info), on_game_ready, None)
 
-        MainWindow._load_store_metadata(self, library, "gog", on_game_info)
+        def on_catalog(result: tuple[dict[str, dict], list[dict], set[str]]) -> None:
+            nonlocal installed, library, statistics_file
+            if getattr(self, "_shutdown_started", False):
+                return
+            installed, library, installed_ids = result
+            if self._upgrade_legacy_gog_library(api, library, callback):
+                return
+            if only_installed:
+                library = [game for game in library if str(game["app_id"]) in installed_ids]
+            if not library:
+                callback(games)
+                return
+            statistics_file = get_statistics_path()
+            MainWindow._load_store_metadata(self, library, "gog", on_game_info)
+
+        _queue_metadata_lookup(load_catalog, on_catalog, ({}, [], set()))
 
     def _load_egs_games_async(self, callback: Callable[[list[tuple]], None]) -> None:
         library = [game for game in self.egs_api.load_library() if game.get("app_id")]

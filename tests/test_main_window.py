@@ -3619,6 +3619,48 @@ def test_egs_refresh_during_library_load_reloads_once(monkeypatch: MonkeyPatch) 
     assert not window._refresh_in_progress
 
 
+@mark.parametrize("economy_mode, outcome", [(True, "loaded"), (False, "loaded"),
+                                               (False, "failed"), (False, "shutdown")])
+def test_native_metadata_lookup_keeps_disk_reads_off_gui(
+    monkeypatch: MonkeyPatch, economy_mode: bool, outcome: str,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = cast(Any, QMainWindow())
+    window.native_library_worker = SimpleNamespace(
+        games=[("Game", "Original", "", "", "", "native:///game.desktop")],
+        deleteLater=MagicMock(),
+    )
+    ui_thread = threading.get_ident()
+    read_threads: list[int] = []
+    deliveries: list[tuple[int, list[tuple]]] = []
+    window._native_games_callback = lambda games: deliveries.append((threading.get_ident(), games))
+    monkeypatch.setattr(main_window_module.ui_config, "get_economy_mode", lambda: economy_mode)
+
+    def cached_info(_name: str, _path: str) -> dict:
+        read_threads.append(threading.get_ident())
+        if outcome == "failed":
+            raise OSError("unreadable metadata")
+        return {"appid": "123", "description": "Updated"}
+
+    monkeypatch.setattr(main_window_module, "get_cached_steam_game_info", cached_info)
+    monkeypatch.setattr(main_window_module, "get_steam_game_info_async",
+                        lambda name, path, callback: callback(cached_info(name, path)))
+    MainWindow._on_native_games_loaded(window)
+    if outcome == "shutdown":
+        window._shutdown_started = True
+    assert main_window_module._METADATA_LOOKUPS.waitForDone(5000)
+    app.processEvents()
+    assert len(read_threads) == 1 and read_threads[0] != ui_thread
+    if outcome == "shutdown":
+        assert not deliveries
+    else:
+        assert len(deliveries) == 1
+        thread, games = deliveries[0]
+        assert thread == ui_thread
+        assert games[0][1] == ("Original" if outcome == "failed" else "Updated")
+    window.deleteLater()
+
+
 @mark.parametrize("source", ["portproton", "native"])
 def test_library_loads_only_selected_sources(monkeypatch: MonkeyPatch, source: str) -> None:
     _application = QApplication.instance() or QApplication([])

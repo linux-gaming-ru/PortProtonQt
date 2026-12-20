@@ -93,7 +93,8 @@ class KeyboardInputMixin(InputMixin):
                 keyboard.stop_backspace_repeat()
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        if event.type() == QEvent.Type.Show:
+        event_type = event.type()
+        if event_type == QEvent.Type.Show:
             if isinstance(obj, QMenu):
                 SoundManager().play("open")
             elif isinstance(obj, QWidget) and obj.windowType() == Qt.WindowType.Popup:
@@ -108,7 +109,7 @@ class KeyboardInputMixin(InputMixin):
                         break
                     parent = parent.parent()
 
-        if event.type() == QEvent.Type.Wheel:
+        if event_type == QEvent.Type.Wheel:
             combo = obj if isinstance(obj, QComboBox) else None
             parent = obj.parent() if isinstance(obj, QObject) else None
             while combo is None and isinstance(parent, QObject):
@@ -129,25 +130,25 @@ class KeyboardInputMixin(InputMixin):
                     scrollable = scrollable.parent()
                 return True
 
-        if event.type() == QEvent.Type.KeyPress:
+        if event_type == QEvent.Type.KeyPress:
             if isinstance(event, QKeyEvent) and self._redirect_gamecard_input_to_search(event):
                 return True
             key = self._qt_event_to_input_key(event)
             if key is not None:
                 return self._handle_input_key_press(key, self._qt_modifiers_to_input(event))
-        if event.type() == QEvent.Type.KeyRelease:
+        if event_type == QEvent.Type.KeyRelease:
             key = self._qt_event_to_input_key(event)
             if key is not None:
                 return self._handle_input_key_release(key)
 
-        if event.type() == QEvent.Type.MouseButtonPress:
+        if event_type == QEvent.Type.MouseButtonPress:
             button_method = getattr(event, "button", None)
             button = button_method() if callable(button_method) else None
             if button == Qt.MouseButton.ExtraButton1:
                 self._handle_back_mouse_button()
                 return True
 
-        if event.type() == QEvent.Type.MouseButtonRelease:
+        if event_type == QEvent.Type.MouseButtonRelease:
             button_method = getattr(event, "button", None)
             button = button_method() if callable(button_method) else None
             if button == Qt.MouseButton.LeftButton:

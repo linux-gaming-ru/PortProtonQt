@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
-from threading import Event
+from threading import Event, get_ident
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -948,11 +948,16 @@ def _wait_for_metadata_work() -> None:
 def test_load_gog_games_includes_compatibility_metadata(monkeypatch: MonkeyPatch) -> None:
     window = MainWindow.__new__(MainWindow)
     test_window = cast(Any, window)
+    ui_thread = get_ident()
+    read_threads: list[int] = []
+
+    def load_library() -> list[dict]:
+        read_threads.append(get_ident())
+        return [{"app_id": "gog-1", "title": "Game", "steam_appid": "123"}]
+
     test_window.gog_api = SimpleNamespace(
         load_installed=lambda: {},
-        load_library=lambda: [
-            {"app_id": "gog-1", "title": "Game", "steam_appid": "123"}
-        ],
+        load_library=load_library,
         is_game_installed=lambda _app_id, _installed: True,
         get_launch_target=lambda _app_id: "/games/Game/game.exe",
     )
@@ -976,7 +981,10 @@ def test_load_gog_games_includes_compatibility_metadata(monkeypatch: MonkeyPatch
 
     MainWindow._load_gog_games_async(window, results.append)
     _wait_for_metadata_work()
+    _wait_for_metadata_work()
 
+    assert len(read_threads) == 1
+    assert read_threads[0] != ui_thread
     assert len(results) == 1
     game = results[0][0]
     assert game[3] == "gog-1"
@@ -1012,6 +1020,18 @@ def test_legacy_gog_library_refreshes_metadata(
     worker.loaded.connect.call_args.args[0]([])
     test_window._load_gog_games_async.assert_called_once_with(callback)
 
+def test_gog_catalog_callback_is_discarded_during_shutdown(monkeypatch: MonkeyPatch) -> None:
+    window = MainWindow.__new__(MainWindow)
+    test_window = cast(Any, window)
+    test_window.gog_api = SimpleNamespace(load_installed=lambda: {}, load_library=lambda: [])
+    monkeypatch.setattr(game_config, "get_only_installed", lambda: False)
+    callback = MagicMock()
+    MainWindow._load_gog_games_async(window, callback)
+    test_window._shutdown_started = True
+    _wait_for_metadata_work()
+    callback.assert_not_called()
+
+
 def test_installed_filter_excludes_uninstalled_gog_games(
     monkeypatch: MonkeyPatch,
 ) -> None:
@@ -1038,6 +1058,7 @@ def test_installed_filter_excludes_uninstalled_gog_games(
 
     MainWindow._load_gog_games_async(window, results.append)
     _wait_for_metadata_work()
+    _wait_for_metadata_work()
 
     assert [game[3] for game in results[0]] == ["installed"]
     assert loaded_metadata == ["Installed"]
@@ -1063,6 +1084,7 @@ def test_installed_filter_disabled_includes_uninstalled_gog_games(
     results = []
 
     MainWindow._load_gog_games_async(window, results.append)
+    _wait_for_metadata_work()
     _wait_for_metadata_work()
 
     assert [game[3] for game in results[0]] == ["uninstalled"]

@@ -336,6 +336,17 @@ class TestSearchApp:
         result = search_app("totally unknown game xyz", index)
         assert result is None
 
+    def test_partial_match_skips_threshold_and_preserves_catalog_order(self) -> None:
+        apps = [
+            {"normalized_name": "abcdefghxx", "appid": 1},
+            {"normalized_name": "xabcdefgh", "appid": 2},
+            {"normalized_name": "abcdefghx", "appid": 3},
+        ]
+        index = build_index(apps)
+        assert search_app("abcdefgh", index) == apps[1]
+        assert search_app("abcdefgh", dict(index)) == apps[1]
+        assert search_app("  ", index) is None
+
     def test_empty_index(self):
         assert search_app("anything", {}) is None
 

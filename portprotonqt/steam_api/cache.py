@@ -170,9 +170,15 @@ def load_steam_apps(callback: Callable[[list], None]) -> None:
         process_tar(downloader.download(app_list_url, str(cache_tar_path), timeout=5))
 
 
+class _SteamAppIndex(dict[str, dict]):
+    """Catalog snapshot with names in the same order for partial searches."""
+
+    search_names: str | None = None
+
+
 def build_index(steam_apps: list) -> dict:
     """Build index of applications by normalized_name field."""
-    steam_apps_index: dict[str, dict] = {}
+    steam_apps_index = _SteamAppIndex()
     if not steam_apps:
         return steam_apps_index
     logger.info("Building Steam apps index")
@@ -180,6 +186,8 @@ def build_index(steam_apps: list) -> dict:
         normalized = app.get("normalized_name", "")
         if normalized:
             steam_apps_index.setdefault(normalized, app)
+    if all(isinstance(name, str) and "\n" not in name for name in steam_apps_index):
+        steam_apps_index.search_names = "\n".join(steam_apps_index) + "\n"
     return steam_apps_index
 
 
@@ -189,6 +197,17 @@ def search_app(candidate: str, steam_apps_index: dict) -> dict | None:
 
     if candidate_norm in steam_apps_index:
         return steam_apps_index[candidate_norm]
+    if isinstance(steam_apps_index, _SteamAppIndex) and steam_apps_index.search_names is not None:
+        names = steam_apps_index.search_names
+        width = len(candidate_norm)
+        offset = 0
+        while width and (match := names.find(candidate_norm, offset)) >= 0:
+            start = max(offset, names.rfind("\n", offset, match) + 1)
+            end = names.find("\n", match + width)
+            if width / (end - start) > 0.8:
+                return steam_apps_index[names[start:end]]
+            offset = end + 1
+        return None
 
     for name_norm, app in steam_apps_index.items():
         if candidate_norm in name_norm:
