@@ -2158,16 +2158,57 @@ def test_game_lifetime_excludes_launcher_cleanup(monkeypatch: MonkeyPatch) -> No
     window.game_start_exe = "/games/Game.exe"
     window.game_start_time = main_window_module.datetime.now()
     window.game_processes = [SimpleNamespace(poll=lambda: None)]
-    processes = iter([{(123, 1.0): "/games/Game.exe"}, {}, {}])
+    scan = MagicMock(side_effect=[{(123, 1.0): "/games/Game.exe"},
+                                  {(124, 2.0): "/games/Engine.exe"}, {}, {}])
+    primary = MagicMock()
+    primary.create_time.return_value = 1.0
+    primary.status.return_value = "running"
+    engine = MagicMock()
+    engine.create_time.return_value = 2.0
+    engine.status.return_value = "running"
+    tracked = {123: primary, 124: engine}
     times = iter([100.0, 102.0])
-    monkeypatch.setattr(main_window_module, "get_running_game_processes", lambda *_args: next(processes))
+    monkeypatch.setattr(main_window_module, "get_running_game_processes", scan)
+    monkeypatch.setattr(main_window_module.psutil, "Process", tracked.__getitem__)
     monkeypatch.setattr(main_window_module.time, "monotonic", lambda: next(times))
 
     assert window._has_running_game_process()
     assert window._has_running_game_process()
+    scan.assert_called_once()
+    primary.status.return_value = main_window_module.psutil.STATUS_ZOMBIE
+    assert window._has_running_game_process()
+    assert window.game_observed_processes == {(124, 2.0): "/games/Engine.exe"}
+    assert window._has_running_game_process()
+    assert scan.call_count == 2
+    engine.create_time.return_value = 3.0
+    assert window._has_running_game_process()
     assert window._has_running_game_process()
     assert window.game_observed_started == 100.0
     assert window.game_process_exit_monotonic == 102.0
+
+
+def test_running_button_updates_only_on_state_or_theme_change() -> None:
+    window: Any = MainWindow.__new__(MainWindow)
+    button = MagicMock()
+    window.current_running_button = button
+    window.current_theme_name = "standart"
+    window.theme_manager = MagicMock()
+    window.wine_download_status = "Downloading"
+    window.wine_download_percent = 0.0
+
+    window._set_running_button_stop()
+    window._set_running_button_stop()
+    button.setIcon.assert_called_once()
+    window.current_theme_name = "classic"
+    window._set_running_button_stop()
+    assert button.setIcon.call_count == 2
+    window._set_running_button_progress()
+    window._set_running_button_stop()
+    window._set_running_button_stop()
+    assert button.setIcon.call_count == 4
+    assert [call.args[0] for call in window.theme_manager.get_icon.call_args_list] == [
+        "stop", "stop", "save", "stop",
+    ]
 
 
 def test_nonzero_wine_exit_reports_after_long_game(monkeypatch: MonkeyPatch) -> None:

@@ -2377,17 +2377,22 @@ class MainWindow(
 
     def _set_running_button_stop(self) -> None:
         """Update current running button to stop state."""
-        if self.current_running_button is None:
+        button = self.current_running_button
+        state = (button, getattr(self, "current_theme_name", None))
+        if button is None or state == getattr(self, "_running_stop_state", None):
             return
         try:
-            self.current_running_button.setText(_("Stop"))
+            button.setText(_("Stop"))
             icon = self.theme_manager.get_icon("stop", as_path=True)
-            self.current_running_button.setIcon(icon)
+            button.setIcon(icon)
+            self._running_stop_state = state
         except RuntimeError:
             self.current_running_button = None
+            self._running_stop_state = None
 
     def _set_running_button_progress(self) -> None:
         """Update current running button with dependency setup progress."""
+        self._running_stop_state = None
         if self.current_running_button is None:
             return
         try:
@@ -2432,6 +2437,7 @@ class MainWindow(
         change text to "Play", set icon and reset variables.
         Called when game completed (not by button press).
         """
+        self._running_stop_state = None
         if self.current_running_button is not None:
             try:
                 self.current_running_button.setText(_("Start"))
@@ -2633,8 +2639,17 @@ class MainWindow(
         started = getattr(self, "game_start_time", None)
         if not executable or started is None:
             return False
-        running = get_running_game_processes(executable, started.timestamp())
         previous = getattr(self, "game_observed_processes", {})
+        running = {}
+        for (pid, created), command in previous.items():
+            try:
+                process = psutil.Process(pid)
+                if process.create_time() == created and process.status() != psutil.STATUS_ZOMBIE:
+                    running[(pid, created)] = command
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        if not running:
+            running = get_running_game_processes(executable, started.timestamp())
         for identity in running.keys() - previous.keys():
             logger.info("Game process appeared: pid=%s executable=%s", identity[0], running[identity])
         for identity in previous.keys() - running.keys():
