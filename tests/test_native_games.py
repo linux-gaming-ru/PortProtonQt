@@ -407,21 +407,30 @@ def test_native_container_uses_existing_runtime_without_wine(
 
 
 def test_native_metadata_completes_once_and_preserves_custom_cover(monkeypatch: pytest.MonkeyPatch) -> None:
-    callbacks = []
+    from portprotonqt.main_window import _METADATA_LOOKUPS
+
+    app = QApplication.instance() or QApplication([])
+    callbacks = {}
     monkeypatch.setattr("portprotonqt.main_window.ui_config.get_economy_mode", lambda: False)
-    monkeypatch.setattr("portprotonqt.main_window.get_steam_game_info_async", lambda _name, _exec, callback: callbacks.append(callback))
+    monkeypatch.setattr("portprotonqt.main_window.get_steam_game_info_async",
+                        lambda name, _exec, callback: callbacks.update({name: callback}))
     games = [("Game", "", "custom.png", "", "", "native:///a.desktop"),
              ("Other", "", "", "", "", "native:///b.desktop")]
     complete = MagicMock()
-    window = SimpleNamespace(native_library_worker=SimpleNamespace(games=games, deleteLater=MagicMock()),
-                             _native_games_callback=complete)
-    MainWindow._on_native_games_loaded(cast(Any, window))
-    callbacks[1]({"cover": "downloaded.jpg"})
+    window = cast(Any, QMainWindow())
+    window.native_library_worker = SimpleNamespace(games=games, deleteLater=MagicMock())
+    window._native_games_callback = complete
+    MainWindow._on_native_games_loaded(window)
+    assert _METADATA_LOOKUPS.waitForDone(5000)
+    callbacks["Other"]({"cover": "downloaded.jpg"})
+    app.processEvents()
     complete.assert_not_called()
-    callbacks[0]({"cover": "wrong.jpg"})
+    callbacks["Game"]({"cover": "wrong.jpg"})
+    app.processEvents()
     complete.assert_called_once()
     result = complete.call_args.args[0]
     assert [game[2] for game in result] == ["downloaded.jpg", "custom.png"]
+    window.deleteLater()
 
 
 def test_native_stop_uses_own_process_group_without_portproton() -> None:

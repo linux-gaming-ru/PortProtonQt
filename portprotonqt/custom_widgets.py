@@ -436,9 +436,7 @@ class ClickableLabel(QLabel):
         self._compact_expanded_width = 0
         self._compact_relayout_callback = None
         self._animated_width = 0
-        self._width_animation = QPropertyAnimation(self, b"animatedWidth")
-        self._width_animation.setDuration(160)
-        self._width_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._width_animation: QPropertyAnimation | None = None
         if change_cursor:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.updateFontSize()
@@ -485,7 +483,12 @@ class ClickableLabel(QLabel):
         target_width = max(1, int(target_width))
         if self.width() == target_width:
             return
-        self._width_animation.stop()
+        if self._width_animation is None:
+            self._width_animation = QPropertyAnimation(self, b"animatedWidth")
+            self._width_animation.setDuration(160)
+            self._width_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        else:
+            self._width_animation.stop()
         self._width_animation.setStartValue(self.width())
         self._width_animation.setEndValue(target_width)
         self._width_animation.start()

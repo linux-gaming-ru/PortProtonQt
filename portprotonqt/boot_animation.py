@@ -13,6 +13,16 @@ from portprotonqt.theme_manager import _find_theme_folder, _read_theme_parent_na
 
 logger = get_logger(__name__)
 
+_BLOCKED_BOOT_EVENTS = frozenset({
+    QEvent.Type.ShortcutOverride, QEvent.Type.Shortcut,
+    QEvent.Type.KeyRelease, QEvent.Type.MouseButtonRelease,
+    QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove, QEvent.Type.Wheel,
+    QEvent.Type.ContextMenu, QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate,
+    QEvent.Type.TouchEnd, QEvent.Type.TabletPress, QEvent.Type.TabletMove,
+    QEvent.Type.TabletRelease, QEvent.Type.NativeGesture,
+    QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop,
+})
+
 
 def find_boot_video(theme_name: str) -> str | None:
     """Find the theme's boot video, following its inheritance chain."""
@@ -131,15 +141,7 @@ class BootAnimation(QWidget):
             ):
                 self.finish()
             return True
-        if event_type in (
-            QEvent.Type.ShortcutOverride, QEvent.Type.Shortcut,
-            QEvent.Type.KeyRelease, QEvent.Type.MouseButtonRelease,
-            QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove, QEvent.Type.Wheel,
-            QEvent.Type.ContextMenu, QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate,
-            QEvent.Type.TouchEnd, QEvent.Type.TabletPress, QEvent.Type.TabletMove,
-            QEvent.Type.TabletRelease, QEvent.Type.NativeGesture,
-            QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop,
-        ):
+        if event_type in _BLOCKED_BOOT_EVENTS:
             event.accept()
             return True
         return super().eventFilter(watched, event)

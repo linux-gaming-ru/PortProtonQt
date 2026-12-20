@@ -10,6 +10,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
 
+from portprotonqt.custom_widgets import ClickableLabel
 from portprotonqt.game_library_manager import GameLibraryManager
 from portprotonqt.theme_manager import ThemeManager, load_theme
 
@@ -109,9 +110,14 @@ def test_native_card_uses_linux_source_corner(
 ) -> None:
     manager, _ = library_scene
     monkeypatch.setattr(ThemeManager(), "current_theme_name", "standart")
+    monkeypatch.setattr(ThemeManager(), "current_theme_module", manager.theme)
+    get_theme = MagicMock(return_value="standart")
+    monkeypatch.setattr("portprotonqt.config.ui_config.get_theme", get_theme)
     card = manager._create_game_card((
         "Native", "", "", "", "", "native:///game.desktop", "", "", "", "", 0, 0, "native",
     ))
+    get_theme.assert_not_called()
+    assert card.current_theme_name == "standart"
     assert card.native_visible
     assert card.nativeLabel is not None
     assert isinstance(card.nativeLabel._icon, str)
@@ -119,6 +125,19 @@ def test_native_card_uses_linux_source_corner(
     assert Path(card.nativeLabel._icon).is_file()
     assert not card.portproton_visible
     card.deleteLater()
+
+
+def test_badge_width_animation_is_created_on_first_resize() -> None:
+    _app = QApplication.instance() or QApplication([])
+    badge = ClickableLabel("Badge")
+    assert badge._width_animation is None
+    width = badge.width() + 20
+    badge._animate_width_to(width)
+    animation = badge._width_animation
+    assert animation is not None
+    animation.setCurrentTime(animation.duration())
+    assert badge.width() == width
+    badge.deleteLater()
 
 
 @pytest.mark.parametrize("layout_mode", ["horizontal", "horizontal_top"])

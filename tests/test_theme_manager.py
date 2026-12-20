@@ -1001,7 +1001,7 @@ CONTAINER_STYLE = f"QWidget {{ background: {color_bg}; }}"
                 f"{style_name} not re-computed with child colors"
             )
 
-    def test_child_qss_uses_child_colors_from_parent_styles_file(self, stub_themes):
+    def test_child_qss_uses_child_colors_from_parent_styles_file(self, stub_themes, monkeypatch):
         from portprotonqt.theme_manager import load_theme
         parent_dir = stub_themes / "parent_file_theme"
         parent_dir.mkdir()
@@ -1023,6 +1023,10 @@ CONTAINER_STYLE = f"QWidget {{ background: {color_bg}; }}"
         assert "#fbf1c7" in child.MAIN_WINDOW_STYLE
         assert "#3c3836" in child.MAIN_WINDOW_STYLE
         assert "#111111" not in child.MAIN_WINDOW_STYLE
+
+        monkeypatch.setattr(child, "_find_parent_styles_dir", None)
+        monkeypatch.setattr(child, "_find_parent_styles_file", None)
+        assert "#fbf1c7" in child.MAIN_WINDOW_STYLE
 
 
 class TestThemeInheritanceChain:

@@ -687,6 +687,8 @@ class ThemeWrapper:
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
 
     def _get_generated_style(self, name):
+        if self._generated_styles is not None:
+            return self._generated_styles.get(name)
         parent_styles_dir = self._find_parent_styles_dir()
         parent_styles_file = self._find_parent_styles_file()
         if parent_styles_dir is None and parent_styles_file is None:

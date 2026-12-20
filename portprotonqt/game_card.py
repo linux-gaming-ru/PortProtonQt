@@ -397,7 +397,10 @@ class GameCard(AnimatedCard):
 
         self.display_filter = game_config.get_display_filter()
         self.badge_view_mode = ui_config.get_badge_view_mode()
-        self.current_theme_name = ui_config.get_theme()
+        if self.theme is self.theme_manager.current_theme_module and self.theme_manager.current_theme_name:
+            self.current_theme_name = self.theme_manager.current_theme_name
+        else:
+            self.current_theme_name = ui_config.get_theme()
         parent_mode = parent.property("library_layout_mode") if parent is not None else None
         self.layout_mode = str(
             parent_mode or getattr(self.theme, "LIBRARY_LAYOUT_MODE", "grid")
