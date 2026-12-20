@@ -575,7 +575,10 @@ class ContextMenuManager:
         library = self.game_library_manager
         card_key = (game_card.name, game_card.exec_line)
         is_hidden = library.is_card_hidden(*card_key)
-        visibility_action = menu.addAction(_("Restore card") if is_hidden else _("Hide card"))
+        visibility_action = menu.addAction(
+            self._get_safe_icon("wifi_show" if is_hidden else "wifi_hide"),
+            _("Restore card") if is_hidden else _("Hide card"),
+        )
         visibility_action.triggered.connect(lambda: library.toggle_hidden_card(*card_key))
 
         # For non-Steam games, check if exe exists
