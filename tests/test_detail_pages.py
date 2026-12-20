@@ -5,6 +5,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 from pytest import MonkeyPatch, mark
+from PySide6.QtCore import QProcess
 from PySide6.QtWidgets import QWidget
 
 import portprotonqt.detail_pages.utils as detail_utils
@@ -12,6 +13,7 @@ from portprotonqt.detail_pages import DetailPageManager
 from portprotonqt.animations.detail_background import DetailBackgroundAnimations
 from portprotonqt.detail_pages.utils import (
     _build_palette_stops,
+    cleanup_detail_page,
     _reveal_cover,
     _resolve_gradient_stops,
     _setup_wave_background,
@@ -72,6 +74,38 @@ def test_gog_size_result_ignores_deleted_labels(monkeypatch: MonkeyPatch) -> Non
     assert [call.args[0] for call in label.setText.call_args_list] == [
         "1.0 MiB", "1.0 GiB",
     ]
+
+
+def test_shutdown_reaps_store_size_processes_before_deleting_them() -> None:
+    manager = DetailPageManager.__new__(DetailPageManager)
+    egs = MagicMock(spec=QProcess)
+    gog = MagicMock(spec=QProcess)
+    egs.state.return_value = QProcess.ProcessState.Running
+    gog.state.return_value = QProcess.ProcessState.Starting
+    manager._egs_size_requests = {"game": (egs, [])}
+    manager._gog_size_requests = {"game": (gog, [])}
+
+    def finish_egs(_timeout: int) -> bool:
+        manager._finish_egs_size_request("game", 9)
+        egs.deleteLater.assert_not_called()
+        return True
+
+    def finish_gog(_timeout: int) -> bool:
+        manager._finish_gog_size_request("game", 9)
+        gog.deleteLater.assert_not_called()
+        return True
+
+    egs.waitForFinished.side_effect = finish_egs
+    gog.waitForFinished.side_effect = finish_gog
+    manager.stop_store_size_requests()
+    manager.stop_store_size_requests()
+
+    assert not manager._egs_size_requests
+    assert not manager._gog_size_requests
+    for process in (egs, gog):
+        process.kill.assert_called_once_with()
+        process.waitForFinished.assert_called_once_with(-1)
+        process.deleteLater.assert_called_once_with()
 
 
 def test_play_button_disables_click_sound() -> None:
@@ -814,3 +848,60 @@ def test_native_detail_cover_shows_linux_source_corner() -> None:
     ribbon = cover.findChild(SourceCorner)
     assert ribbon is not None and not ribbon.isHidden()
     assert ribbon.geometry().bottomRight() == cover.rect().bottomRight()
+
+
+def test_cleanup_detail_page_releases_page_caches() -> None:
+    page = MagicMock()
+    label = MagicMock()
+    page.findChildren.return_value = [label]
+    relay = MagicMock()
+    animation = MagicMock()
+    wave_timer = MagicMock()
+    background_timer = MagicMock()
+    detail_utils._pixmap_relays[page] = relay
+    detail_utils._cover_reveal_animations[label] = animation
+    _wave_states[page] = {"timer": wave_timer, "original_paint": MagicMock()}
+    detail_utils._detail_backgrounds._states[page] = {
+        "timer": background_timer,
+        "original_paint": MagicMock(),
+    }
+
+    cleanup_detail_page(page)
+
+    assert page not in detail_utils._pixmap_relays
+    relay.pixmap_ready.disconnect.assert_called_once_with()
+    relay.deleteLater.assert_called_once_with()
+    assert label not in detail_utils._cover_reveal_animations
+    animation.stop.assert_called_once_with()
+    animation.deleteLater.assert_called_once_with()
+    assert page not in _wave_states
+    assert page not in detail_utils._detail_backgrounds._states
+    wave_timer.stop.assert_called_once_with()
+    wave_timer.deleteLater.assert_called_once_with()
+    background_timer.stop.assert_called_once_with()
+    background_timer.deleteLater.assert_called_once_with()
+
+
+def test_cleanup_page_releases_detail_page_caches(monkeypatch: MonkeyPatch) -> None:
+    manager = DetailPageManager.__new__(DetailPageManager)
+    page = MagicMock(spec=QWidget)
+    manager.main_window = SimpleNamespace(
+        currentDetailPage=page,
+        current_exec_line="",
+        current_play_button=None,
+        detach_install_button=MagicMock(),
+        stackedWidget=MagicMock(),
+    )
+    manager._animations = {}
+    manager._return_to_tab_index = 0
+    manager._page_in_stacked = MagicMock(return_value=True)
+    manager._refresh_tab_content = MagicMock()
+    cleanup_covers = MagicMock()
+    cleanup_page = MagicMock()
+    monkeypatch.setattr("portprotonqt.detail_pages.cleanup_widget_animated_covers", cleanup_covers)
+    monkeypatch.setattr("portprotonqt.detail_pages.cleanup_detail_page", cleanup_page)
+
+    manager._cleanup_page(page)
+
+    cleanup_covers.assert_called_once_with(page)
+    cleanup_page.assert_called_once_with(page)

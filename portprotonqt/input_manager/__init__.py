@@ -203,7 +203,6 @@ class InputManager(
         self._hat_states: dict[int, tuple[int, int]] = {}
         self._axis_states: dict[int, int] = {}
         self._gamepad_polling_suspended = False
-        self._last_gamepad_check_time = 0.0
         self._last_gamepad_error: str | None = None
 
         # Focus check timer for emulation flag (runs in main thread)

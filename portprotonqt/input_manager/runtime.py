@@ -39,17 +39,19 @@ from portprotonqt.native_gamepad import (
 from portprotonqt.sound_manager import SoundManager
 
 logger = get_logger(__name__)
+GAMEPAD_POLL_INTERVAL_MS = 10
+GAMEPAD_HOTPLUG_INTERVAL_MS = 1000
 
 
 class GamepadRuntimeMixin(InputMixin):
     def init_gamepad(self) -> None:
         self.gamepad_hotplug.connect(self._on_gamepad_hotplug)
+        self.gamepad_poll_timer = QTimer(cast(QObject, self))
+        self.gamepad_poll_timer.setInterval(GAMEPAD_HOTPLUG_INTERVAL_MS)
+        self.gamepad_poll_timer.timeout.connect(self._poll_gamepad)
         self._initial_gamepad_check = True
         self.check_gamepad()
         self._initial_gamepad_check = False
-        self.gamepad_poll_timer = QTimer(cast(QObject, self))
-        self.gamepad_poll_timer.setInterval(10)
-        self.gamepad_poll_timer.timeout.connect(self._poll_gamepad)
         self.gamepad_poll_timer.start()
         logger.info(
             "Gamepad support initialized with SDL3 events (library: %s)",
@@ -91,7 +93,6 @@ class GamepadRuntimeMixin(InputMixin):
                 logger.info(f"Gamepad connected: {new_gamepad.name} at {new_gamepad.path}")
                 self.gamepad = new_gamepad
                 self._reset_input_state()
-                self._last_gamepad_check_time = 0.0
                 self.gamepad_type = self._get_effective_gamepad_type(new_gamepad)
                 self._refresh_gamepad_ui()
                 if not self._initial_gamepad_check:
@@ -113,6 +114,11 @@ class GamepadRuntimeMixin(InputMixin):
 
         except Exception as e:
             logger.error(f"Error checking gamepad: {e}", exc_info=True)
+        finally:
+            timer = getattr(self, 'gamepad_poll_timer', None)
+            interval = GAMEPAD_POLL_INTERVAL_MS if self.gamepad is not None else GAMEPAD_HOTPLUG_INTERVAL_MS
+            if timer is not None and timer.interval() != interval:
+                timer.setInterval(interval)
 
     def _reset_input_state(self) -> None:
         """Reset cached joystick state when the active device changes."""
@@ -413,13 +419,11 @@ class GamepadRuntimeMixin(InputMixin):
     def _poll_gamepad(self) -> None:
         if not self.running:
             return
-        current_time = time.time()
         active_gamepad = self.gamepad
         if not active_gamepad:
-            if current_time - self._last_gamepad_check_time >= 1.0:
-                self.gamepad_hotplug.emit('add')
-                self._last_gamepad_check_time = current_time
+            self.gamepad_hotplug.emit('add')
             return
+        current_time = time.time()
         try:
             active_changed = active_gamepad.update()
             if not active_gamepad.connected():

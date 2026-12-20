@@ -65,8 +65,12 @@ class MainWindowLibraryTabMixin(_MainWindowTypingBase):
         def __getattr__(self, name: str) -> Any: ...
 
     def _load_empty_library_on_tab_enter(self, index: int) -> None:
-        if index == 0 and self.isVisible() and not self.games:
+        if index != 0 or not self.isVisible():
+            return
+        if not self.games:
             self.loadGames(force_load=True)
+        elif hasattr(self, "game_library_manager"):
+            QTimer.singleShot(0, self, self.game_library_manager.load_visible_images)
 
     def _set_combo_current_key(self, combo: QComboBox, keys: list[str], current: str) -> None:
         try:

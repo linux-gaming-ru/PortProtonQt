@@ -370,15 +370,29 @@ class GameLibraryManager:
         """Loads images for visible game cards."""
         if self.gamesListWidget is None:
             return
-        if self._incremental_add_queue and self._incremental_add_timer is not None:
+        window_hidden = self.gamesListWidget.window().isHidden()
+        if (not window_hidden and self.gamesListWidget.isVisible() and self._incremental_add_queue
+                and self._incremental_add_timer is not None):
             self._incremental_add_timer.start(self._incremental_scroll_delay_ms)
-        visible_region = self.gamesListWidget.visibleRegion()
+        visible_region = QRegion() if window_hidden else self.gamesListWidget.visibleRegion()
+        if visible_region.isEmpty():
+            cover_region = QRegion()
+        else:
+            # Keep nearby covers loaded so scrolling does not thrash reloads.
+            margin = self.card_width
+            cover_region = QRegion(
+                visible_region.boundingRect().adjusted(-margin, -margin, margin, margin)
+            )
         max_concurrent_loads = 5
         loaded_count = 0
         for card_key, card in self.game_card_cache.items():
             is_visible = self._is_card_in_view(card, visible_region)
+            cover_visible = self._is_card_in_view(card, cover_region)
             card.set_animated_cover_paused(not is_visible)
-            if card_key in self.pending_images and is_visible and loaded_count < max_concurrent_loads:
+            # Positions are provisional until the incremental layout has reflowed.
+            if window_hidden or cover_visible or not self._incremental_add_queue:
+                card.set_cover_in_view(cover_visible)
+            if card_key in self.pending_images and cover_visible and loaded_count < max_concurrent_loads:
                 cover_path, width, height, callback = self.pending_images.pop(card_key)
                 load_pixmap_async(cover_path, width, height, callback)
                 loaded_count += 1
@@ -565,8 +579,10 @@ class GameLibraryManager:
         self._fit_horizontal_cards()
         if self.gamesListLayout:
             self.gamesListLayout.invalidate()
+            self.gamesListLayout.activate()
         if self.gamesListWidget:
             self.gamesListWidget.updateGeometry()
+            self.load_visible_images()
 
     def _fit_horizontal_cards(self, card: GameCard | None = None) -> None:
         if self.layout_mode not in {"horizontal", "horizontal_top"}:
@@ -833,6 +849,7 @@ class GameLibraryManager:
         self._schedule_focus_first_card()
 
     def _sync_full_library_tile(self) -> None:
+        self._full_library_tile_pixmaps.clear()
         if self.fullLibraryTile is not None:
             self.fullLibraryTile.setParent(None)
             self.fullLibraryTile.deleteLater()
@@ -849,7 +866,6 @@ class GameLibraryManager:
         tile.clicked.connect(self.open_full_library)
         self.gamesListLayout.addWidget(tile)
         self.fullLibraryTile = tile
-        self._full_library_tile_pixmaps = {}
         cover_width, cover_height = self.theme.fullLibraryTileSize
         for index, cover_path in enumerate(self._full_library_tile_covers):
             load_pixmap_async(
@@ -958,7 +974,8 @@ class GameLibraryManager:
             theme=self.theme,
             card_width=self.card_width,
             parent=self.gamesListWidget,
-            context_menu_manager=self.context_menu_manager
+            context_menu_manager=self.context_menu_manager,
+            viewport_covers=True,
         )
 
         card.hoverChanged.connect(self._on_card_hovered)
@@ -1012,6 +1029,8 @@ class GameLibraryManager:
                 widget.deleteLater()
 
         # Also clear the cache completely if needed (in case layout wasn't in sync)
+        if hasattr(self, "_full_library_tile_pixmaps"):
+            self._full_library_tile_pixmaps.clear()
         self.game_card_cache.clear()
         self.pending_images.clear()
 
