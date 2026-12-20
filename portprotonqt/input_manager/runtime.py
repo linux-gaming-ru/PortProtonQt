@@ -236,7 +236,7 @@ class GamepadRuntimeMixin(InputMixin):
             self._handle_button_value(button_index, button_code, value, current_time)
 
     def _handle_button_value(self, button_index: int, button_code: int, value: int, current_time: float) -> None:
-        if self._button_states.get(button_index) == value:
+        if self._button_states.get(button_index, 0) == value:
             return
         self._button_states[button_index] = value
         if not value and button_code in BUTTONS['confirm'] and self._set_keyboard_mouse_drag(False):
