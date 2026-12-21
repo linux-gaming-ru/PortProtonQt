@@ -699,6 +699,28 @@ def test_system_volume_adjustment_uses_original_step() -> None:
     assert app is not None
 
 
+def test_initial_released_start_does_not_request_context_menu() -> None:
+    app = QApplication.instance() or QApplication([])
+    manager: Any = InputManager.__new__(InputManager)
+    QObject.__init__(manager)
+    manager._parent = SimpleNamespace(system_keyboard=SimpleNamespace(isVisible=lambda: False))
+    manager._button_states = {}
+    manager.select_held = manager.start_held = manager._start_consumed = False
+    manager.mouse_emulation_enabled = False
+    emitted: list[tuple[int, int]] = []
+    manager.button_event.connect(lambda code, value: emitted.append((code, value)))
+    index = next(i for i, code in input_runtime.SDL_CONTROLLER_BUTTON_TO_PAD.items() if code == PAD_BUTTON_START)
+
+    manager._handle_button_value(index, PAD_BUTTON_START, 0, 0.0)
+    assert (PAD_BUTTON_START, 1) not in emitted
+
+    manager._handle_button_value(index, PAD_BUTTON_START, 1, 1.0)
+    assert (PAD_BUTTON_START, 1) not in emitted
+    manager._handle_button_value(index, PAD_BUTTON_START, 0, 2.0)
+    assert emitted.count((PAD_BUTTON_START, 1)) == 1
+    assert app is not None
+
+
 def test_context_menu_button_routes_to_table_current_item() -> None:
     app = QApplication.instance() or QApplication([])
     table = QTableWidget(1, 1)
