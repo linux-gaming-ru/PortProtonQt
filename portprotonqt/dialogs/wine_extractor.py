@@ -7,6 +7,10 @@ from PySide6.QtCore import QThread, Signal, QMutex
 from portprotonqt.logger import get_logger
 
 logger = get_logger(__name__)
+BUNDLED_DRIVER_PREFIXES = (
+    ("files", "lib", "mesa"),
+    ("files", "share", "mesa"),
+)
 
 
 class ExtractionThread(QThread):
@@ -30,6 +34,18 @@ class ExtractionThread(QThread):
         running = self._is_running
         self._mutex.unlock()
         return not running
+
+    @staticmethod
+    def _is_bundled_driver(entry_path: str) -> bool:
+        parts = tuple(
+            part for part in entry_path.replace("\\", "/").split("/")
+            if part and part != "."
+        )
+        for prefix in BUNDLED_DRIVER_PREFIXES:
+            for index in range(len(parts) - len(prefix) + 1):
+                if parts[index:index + len(prefix)] == prefix:
+                    return True
+        return False
 
     def _get_entry_path(self, entry_path: str, link_path: str | None = None) -> str:
         extract_root = os.path.realpath(self.extract_dir)
@@ -72,6 +88,9 @@ class ExtractionThread(QThread):
 
                         entry_path = entry.pathname
                         if entry_path is None:
+                            continue
+                        if self._is_bundled_driver(entry_path):
+                            logger.debug("Skipping bundled driver entry: %s", entry_path)
                             continue
                         link_path = os.fsdecode(entry.linkpath) if entry.issym else None
                         target_path = self._get_entry_path(entry_path, link_path)
