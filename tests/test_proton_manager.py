@@ -165,6 +165,34 @@ def test_extraction_rejects_path_traversal(tmp_path) -> None:
     assert not outside_path.exists()
 
 
+def test_extraction_skips_bundled_driver_and_absolute_symlinks(tmp_path: Path) -> None:
+    archive_path = tmp_path / "proton-wineland.tar.xz"
+    with tarfile.open(archive_path, "w:xz") as archive:
+        for name, content in (
+            ("proton/files/share/wine/version", b"11.0"),
+            ("proton/files/lib/mesa/x86_64-linux-gnu/libvulkan_radeon.so", b"driver"),
+            ("proton/files/share/mesa/build.json", b"{}"),
+        ):
+            entry = tarfile.TarInfo(name)
+            entry.size = len(content)
+            archive.addfile(entry, io.BytesIO(content))
+        link = tarfile.TarInfo("proton/files/share/mesa/drirc.d/99-system.conf")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/etc/drirc"
+        archive.addfile(link)
+    errors: list[str] = []
+    thread = ExtractionThread(str(archive_path), str(tmp_path / "dist"))
+    thread.error.connect(errors.append)
+
+    thread.run()
+
+    dist = tmp_path / "dist/proton/files"
+    assert not errors
+    assert (dist / "share/wine/version").read_bytes() == b"11.0"
+    assert not (dist / "lib/mesa").exists()
+    assert not (dist / "share/mesa").exists()
+
+
 def test_extraction_does_not_change_process_directory(tmp_path, monkeypatch) -> None:
     archive_path = tmp_path / "WINE_LG.tar.gz"
     with tarfile.open(archive_path, "w:gz") as archive:
