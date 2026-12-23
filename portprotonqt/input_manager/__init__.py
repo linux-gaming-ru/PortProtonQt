@@ -223,7 +223,8 @@ class InputManager(
         self.repeat_nav_delay = 0.05  # Interval between repeats (sec)
         self.stick_activated = False
         self.stick_value = 0  # Current stick value (for smoothness)
-        self.dead_zone = 8000  # Stick deadzone
+        self.dead_zone = 4000  # Stick navigation deadzone
+        self._stick_nav_direction: tuple[int, int] | None = None
 
         self._is_gamescope_session = 'gamescope' in os.environ.get('DESKTOP_SESSION', '').lower()
 

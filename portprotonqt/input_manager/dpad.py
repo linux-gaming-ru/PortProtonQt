@@ -178,7 +178,7 @@ class DpadInputMixin(InputMixin):
         if code == PAD_AXIS_LEFT_X:
             if abs(value) < self.dead_zone:
                 return True
-            value = 1 if value > self.dead_zone else -1
+            value = 1 if value > 0 else -1
         checkboxes = [
             dialog.add_to_steam_checkbox,
             dialog.add_to_menu_checkbox,
@@ -288,26 +288,58 @@ class DpadInputMixin(InputMixin):
         return True
 
     def _handle_system_section_vertical(self, code: int, value: int) -> bool:
-        if code != PAD_DPAD_Y:
+        if code != PAD_DPAD_Y or value == 0:
             return False
         if self._parent.stackedWidget.currentIndex() != getattr(self._parent, "system_tab_index", -1):
             return False
         focused = QApplication.focusWidget()
         section_buttons = getattr(self._parent, "systemSectionButtons", [])
-        if focused not in section_buttons:
-            return False
-        if value < 0:
-            return True
         section_stack = getattr(self._parent, "systemSectionStack", None)
-        focus_targets = getattr(self._parent, "systemSectionFocusTargets", [])
         if section_stack is None:
+            return False
+        index = section_stack.currentIndex()
+        section = section_stack.currentWidget()
+        if focused is None or section is None:
+            return False
+        if focused in section_buttons:
+            targets = getattr(self._parent, "systemSectionFocusTargets", [])
+            if value > 0 and 0 <= index < len(targets):
+                target = targets[index]
+                if target is not None and target.isVisible() and target.isEnabled():
+                    self._focus_system_section_widget(target)
             return True
-        current_index = section_stack.currentIndex()
-        if 0 <= current_index < len(focus_targets):
-            target = focus_targets[current_index]
-            if target is not None and target.isVisible() and target.isEnabled():
-                target.setFocus(Qt.FocusReason.OtherFocusReason)
+        if not section.isAncestorOf(focused):
+            return False
+        if isinstance(focused, QTableWidget) and focused.rowCount():
+            row = focused.currentRow()
+            if row < 0:
+                focused.setCurrentCell(0, 0)
+                return True
+            if 0 <= row + value < focused.rowCount():
+                self.handle_table_navigation(focused, code, value)
+                return True
+        focusables = [
+            widget for widget in section.findChildren(QWidget)
+            if widget.focusPolicy() & Qt.FocusPolicy.TabFocus
+            and widget.isVisible() and widget.isEnabled()
+        ]
+        focusables.sort(key=lambda widget: tuple(reversed(widget.mapTo(section, widget.rect().topLeft()).toTuple())))
+        if focused not in focusables:
+            return True
+        next_index = focusables.index(focused) + value
+        if next_index < 0 and 0 <= index < len(section_buttons):
+            self._focus_system_section_widget(section_buttons[index])
+        elif 0 <= next_index < len(focusables):
+            self._focus_system_section_widget(focusables[next_index])
         return True
+
+    def _focus_system_section_widget(self, widget: QWidget) -> None:
+        if isinstance(widget, QTableWidget) and widget.rowCount() and widget.currentRow() < 0:
+            widget.setCurrentCell(0, 0)
+        widget.setFocus(Qt.FocusReason.OtherFocusReason)
+        scroll_area = getattr(self._parent, "systemScrollArea", None)
+        if isinstance(scroll_area, QScrollArea):
+            scroll_area.ensureWidgetVisible(widget)
 
     @Slot(int, int, float)
     def handle_dpad_slot(self, code: int, value: int, current_time: float) -> None:
@@ -377,6 +409,8 @@ class DpadInputMixin(InputMixin):
             return
         if self._handle_system_section_horizontal(code, value, is_initial_press):
             return
+        if self._handle_system_section_vertical(code, value):
+            return
         if isinstance(focused, QTableWidget):
             self.handle_table_navigation(focused, code, value)
             return
@@ -385,8 +419,6 @@ class DpadInputMixin(InputMixin):
         if self._handle_library_dpad(code, value):
             return
         if code in (PAD_DPAD_X, PAD_DPAD_Y) and self._handle_theme_tab_navigation(code, value):
-            return
-        if self._handle_system_section_vertical(code, value):
             return
         if self._handle_detail_page_dpad(code, value):
             return
@@ -464,7 +496,7 @@ class DpadInputMixin(InputMixin):
         if code not in (PAD_AXIS_LEFT_X, PAD_AXIS_LEFT_Y) or abs(value) < self.dead_zone:
             return None
         normalized_code = PAD_DPAD_X if code == PAD_AXIS_LEFT_X else PAD_DPAD_Y
-        return normalized_code, 1 if value > self.dead_zone else -1
+        return normalized_code, 1 if value > 0 else -1
 
     def _get_detail_button_rows(self, parent: QWidget) -> list[list[AutoSizeButton]]:
         buttons = parent.findChildren(
@@ -543,6 +575,6 @@ class DpadInputMixin(InputMixin):
             if abs(value) < self.dead_zone:
                 self._reset_dpad_repeat()
                 return True
-            value = 1 if value > self.dead_zone else -1
+            value = 1 if value > 0 else -1
         actions[1 if value > 0 else 0]()
         return True
