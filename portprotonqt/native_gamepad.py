@@ -76,6 +76,8 @@ class SDLGamepad:
         active_instance_id = int(
             _library.portproton_gamepad_get_active_instance_id(self.controller)
         )
+        if not active_instance_id:
+            active_instance_id = int(_library.portproton_gamepad_get_instance_id(self.controller))
         if active_instance_id == self.active_instance_id:
             return False
         self.active_instance_id = active_instance_id
@@ -103,6 +105,7 @@ def find_gamepad() -> SDLGamepad | None:
         name=name,
         path=f"sdl3-gamepad:{instance_id}",
         instance_id=instance_id,
+        active_instance_id=instance_id,
         sdl_type=int(_library.portproton_gamepad_get_type(controller)),
     )
 

@@ -120,6 +120,14 @@ class GamepadRuntimeMixin(InputMixin):
         self._button_states.clear()
         self._hat_states.clear()
         self._axis_states.clear()
+        self._reset_dpad_repeat()
+        self.nav_timer.stop()
+        self.guide_timer.stop()
+        self.current_direction = 0
+        self.stick_value = 0
+        self.stick_activated = False
+        self._stick_nav_direction = None
+        self.last_trigger_time = 0.0
         self.stick_x_raw = self.center_x
         self.stick_y_raw = self.center_y
         self.scroll_accumulator = 0.0
@@ -362,6 +370,8 @@ class GamepadRuntimeMixin(InputMixin):
 
     def _poll_axis_events(self, gamepad: SDLGamepad, current_time: float) -> None:
         """Emit axis changes using the same evdev-like codes used by the UI."""
+        keyboard = getattr(self._parent, 'system_keyboard', None)
+        raw_navigation = bool(self._input_surfaces) and not (keyboard and keyboard.isVisible())
         for axis_index, axis_code in SDL_CONTROLLER_AXIS_TO_PAD.items():
             raw_value = gamepad.get_axis(axis_index)
             previous_value = self._axis_states.get(axis_index)
@@ -379,23 +389,53 @@ class GamepadRuntimeMixin(InputMixin):
             if axis_code in (PAD_AXIS_LEFT_TRIGGER, PAD_AXIS_RIGHT_TRIGGER):
                 self._emit_trigger_event(axis_code, raw_value, current_time)
                 continue
-            if axis_code not in (PAD_AXIS_LEFT_X, PAD_AXIS_LEFT_Y):
-                continue
-            self.dpad_moved.emit(axis_code, raw_value, current_time)
+            if raw_navigation and axis_code in (PAD_AXIS_LEFT_X, PAD_AXIS_LEFT_Y):
+                self.dpad_moved.emit(axis_code, raw_value, current_time)
+        if raw_navigation or self._should_skip_regular_events():
+            self._stick_nav_direction = None
+        else:
+            self._poll_stick_navigation(current_time)
+
+    def _poll_stick_navigation(self, current_time: float) -> None:
+        x, y = self.stick_x_raw, self.stick_y_raw
+        previous = self._stick_nav_direction
+        hysteresis = self.dead_zone // 4
+        if previous and previous[0] == PAD_DPAD_X:
+            use_x = abs(x) >= self.dead_zone and abs(x) + hysteresis >= abs(y)
+        elif previous and previous[0] == PAD_DPAD_Y:
+            use_x = abs(x) >= self.dead_zone and (
+                abs(y) < self.dead_zone or abs(x) > abs(y) + hysteresis
+            )
+        else:
+            use_x = abs(x) > abs(y)
+        code, value = (PAD_DPAD_X, x) if use_x else (PAD_DPAD_Y, y)
+        direction = (code, 1 if value > 0 else -1) if abs(value) >= self.dead_zone else None
+        if direction == previous:
+            return
+        self._stick_nav_direction = direction
+        if previous is not None:
+            self.dpad_moved.emit(previous[0], 0, current_time)
+        if direction is not None:
+            self.dpad_moved.emit(*direction, current_time)
 
     def _emit_trigger_event(self, axis_code: int, raw_value: int, current_time: float) -> None:
         """Convert SDL trigger axis values into press/release button events."""
-        if current_time - self.last_trigger_time < self.trigger_cooldown:
-            return
         is_pressed = raw_value > 16384
-        if axis_code == PAD_AXIS_LEFT_TRIGGER and is_pressed != self.lt_pressed:
+        if axis_code == PAD_AXIS_LEFT_TRIGGER:
+            was_pressed = self.lt_pressed
             self.lt_pressed = is_pressed
-            self.button_event.emit(axis_code, int(is_pressed))
-            self.last_trigger_time = current_time
-        elif axis_code == PAD_AXIS_RIGHT_TRIGGER and is_pressed != self.rt_pressed:
+        elif axis_code == PAD_AXIS_RIGHT_TRIGGER:
+            was_pressed = self.rt_pressed
             self.rt_pressed = is_pressed
-            self.button_event.emit(axis_code, int(is_pressed))
+        else:
+            return
+        if is_pressed == was_pressed:
+            return
+        if is_pressed:
+            if current_time - self.last_trigger_time < self.trigger_cooldown:
+                return
             self.last_trigger_time = current_time
+        self.button_event.emit(axis_code, int(is_pressed))
 
     def _is_mouse_emulation_active(self) -> bool:
         """Return True when the gamepad currently drives mouse emulation."""

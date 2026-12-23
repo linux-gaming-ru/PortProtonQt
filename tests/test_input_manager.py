@@ -23,6 +23,8 @@ from portprotonqt.input_manager.constants import (
     PAD_BUTTON_SELECT,
     PAD_BUTTON_GUIDE,
     PAD_BUTTON_START,
+    PAD_AXIS_LEFT_TRIGGER,
+    PAD_AXIS_RIGHT_TRIGGER,
     SDL_GAMEPAD_TYPE_PS5,
     SDL_GAMEPAD_TYPE_STANDARD,
     SDL_GAMEPAD_TYPE_STEAM,
@@ -196,6 +198,60 @@ def test_native_gamepad_update_passes_collection_handle(monkeypatch: MonkeyPatch
     assert gamepad.sdl_type == SDL_GAMEPAD_TYPE_PS5
     assert gamepad.update() is False
     gamepad.close()
+
+
+def test_initial_controller_activation_preserves_input_state(monkeypatch: MonkeyPatch) -> None:
+    backend = MagicMock()
+    backend.portproton_gamepad_find.return_value = 42
+    backend.portproton_gamepad_get_name.return_value = b"Gamepad"
+    backend.portproton_gamepad_get_instance_id.return_value = 7
+    backend.portproton_gamepad_get_active_instance_id.side_effect = [0, 7, 9, 0]
+    monkeypatch.setattr(native_gamepad, "_library", backend)
+    gamepad = native_gamepad.find_gamepad()
+    assert gamepad is not None
+    assert gamepad.update() is False
+    assert gamepad.update() is False
+    assert gamepad.update() is True
+    assert gamepad.active_instance_id == 9
+    assert gamepad.update() is True
+    assert gamepad.active_instance_id == 7
+    gamepad.close()
+
+
+@mark.parametrize("trigger", [PAD_AXIS_LEFT_TRIGGER, PAD_AXIS_RIGHT_TRIGGER])
+def test_trigger_release_during_cooldown_does_not_drop_next_press(trigger: int) -> None:
+    state = SimpleNamespace(
+        lt_pressed=False, rt_pressed=False, last_trigger_time=0.0,
+        trigger_cooldown=0.2, button_event=MagicMock(),
+    )
+    emit = input_runtime.GamepadRuntimeMixin._emit_trigger_event
+    runtime = cast(input_runtime.GamepadRuntimeMixin, state)
+    emit(runtime, trigger, 32767, 1.0)
+    emit(runtime, trigger, 0, 1.05)
+    emit(runtime, trigger, 32767, 1.21)
+    assert [call.args for call in state.button_event.emit.call_args_list] == [
+        (trigger, 1), (trigger, 0), (trigger, 1),
+    ]
+
+
+def test_stick_navigation_ignores_jitter_and_retains_other_axis() -> None:
+    state = SimpleNamespace(
+        stick_x_raw=0, stick_y_raw=4000, dead_zone=4000,
+        _stick_nav_direction=None, dpad_moved=MagicMock(),
+    )
+    poll = input_runtime.GamepadRuntimeMixin._poll_stick_navigation
+    runtime = cast(input_runtime.GamepadRuntimeMixin, state)
+    poll(runtime, 1.0)
+    state.stick_x_raw = 4500
+    poll(runtime, 1.1)
+    state.stick_y_raw = 0
+    poll(runtime, 1.2)
+    state.stick_x_raw = 0
+    poll(runtime, 1.3)
+    assert [call.args for call in state.dpad_moved.emit.call_args_list] == [
+        (PAD_DPAD_Y, 1, 1.0), (PAD_DPAD_Y, 0, 1.2), (PAD_DPAD_X, 1, 1.2),
+        (PAD_DPAD_X, 0, 1.3),
+    ]
 
 
 def test_native_gamepad_reports_sdl_discovery_error(monkeypatch: MonkeyPatch) -> None:
@@ -1378,6 +1434,51 @@ def test_system_section_horizontal_focuses_selected_button() -> None:
     assert switched == [1]
     assert section_buttons[1].hasFocus()
     assert app is not None
+
+
+@mark.parametrize("rows", [0, 2])
+def test_system_table_vertical_navigation_stays_in_section(rows: int) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = QWidget()
+    layout = QVBoxLayout(window)
+    header, outside = QPushButton(), QPushButton()
+    stack = QStackedWidget()
+    for widget in (header, stack, outside):
+        layout.addWidget(widget)
+    section = QWidget()
+    stack.addWidget(section)
+    section_layout = QVBoxLayout(section)
+    table = QTableWidget(rows, 1)
+    below = QPushButton()
+    section_layout.addWidget(table)
+    section_layout.addWidget(below)
+    manager = InputManager.__new__(InputManager)
+    manager._parent = cast(MainWindowProtocol, SimpleNamespace(
+        stackedWidget=stack, system_tab_index=0, systemSectionStack=stack,
+        systemSectionButtons=[header], systemSectionFocusTargets=[table],
+    ))
+    window.show()
+    window.activateWindow()
+    app.processEvents()
+    header.setFocus()
+    navigate = manager._handle_system_section_vertical
+    assert navigate(PAD_DPAD_Y, 1)
+    assert table.hasFocus()
+    if rows:
+        assert navigate(PAD_DPAD_Y, 1)
+        assert table.currentRow() == rows - 1
+    assert navigate(PAD_DPAD_Y, 1)
+    assert below.hasFocus()
+    assert navigate(PAD_DPAD_Y, 1)
+    assert below.hasFocus()
+    assert navigate(PAD_DPAD_Y, -1)
+    assert table.hasFocus()
+    if rows:
+        assert navigate(PAD_DPAD_Y, -1)
+        assert table.currentRow() == 0
+    assert navigate(PAD_DPAD_Y, -1)
+    assert header.hasFocus()
+    window.close()
 
 
 def test_detail_page_dpad_uses_visual_button_rows(monkeypatch: MonkeyPatch) -> None:

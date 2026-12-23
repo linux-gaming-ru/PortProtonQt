@@ -831,13 +831,13 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
         unmount_action.setEnabled(self.storageUnmountButton.isEnabled())
         menu.exec(self._resolveSystemContextGlobalPos(self.storageTable, pos))
 
-    def _systemTableActionHandlers(self) -> dict[QTableWidget, dict[str, Callable[[], None]]]:
+    def _systemTableActionHandlers(self) -> dict[QTableWidget, dict[str, Callable[[], bool | None]]]:
         return {
             self.networkTable: {
                 "confirm": self.connectSelectedNetwork,
                 "back": self.disconnectSelectedNetwork,
                 "prev_dir": self.loadSystemNetworks,
-                "add_game": self.loadSystemNetworks,
+                "add_game": lambda: self._toggleSystemCheckBox(self.wirelessEnabledCheckBox),
             },
             self.vpnTable: {
                 "confirm": self.connectSelectedVpn,
@@ -846,7 +846,7 @@ class MainWindowSystemTabMixin(_MainWindowTypingBase):
             },
             self.bluetoothTable: {
                 "confirm": self.connectSelectedBluetoothDevice,
-                "back": self.forgetSelectedBluetoothDevice,
+                "back": self.disconnectSelectedBluetoothDevice,
                 "prev_dir": self.scanSystemBluetoothDevices,
                 "add_game": self._toggleBluetoothFromGamepad,
             },
