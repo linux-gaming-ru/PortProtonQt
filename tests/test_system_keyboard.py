@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from portprotonqt.input_manager import InputManager
 from portprotonqt.input_manager.constants import (GamepadType, PAD_BUTTON_START, PAD_BUTTON_NORTH,
-                                                PAD_BUTTON_SOUTH, SDL_CONTROLLER_BUTTON_TO_PAD)
+                                                PAD_BUTTON_SOUTH, PAD_BUTTON_WEST, SDL_CONTROLLER_BUTTON_TO_PAD)
 from portprotonqt.native_gamepad import SDLGamepad
 from portprotonqt.system_keyboard import SystemKeyboard
 from portprotonqt.system_keyboard.input import SystemInputWorker
@@ -645,6 +645,31 @@ def test_niri_switch_uses_ipc(monkeypatch: pytest.MonkeyPatch) -> None:
     layout = detection.NiriLayout.__new__(detection.NiriLayout)
     layout.switch()
     command.assert_called_once_with(['niri', 'msg', 'action', 'switch-layout', 'next'])
+
+
+def test_start_x_taps_overlay_key_with_keyboard_hidden(application: QApplication) -> None:
+    manager: Any = InputManager.__new__(InputManager)
+    QObject.__init__(manager)
+    worker = SystemInputWorker()
+    window: Any = SimpleNamespace(worker=worker, ready=True, wanted_visible=False)
+    keyboard = SimpleNamespace(send=MagicMock(), isVisible=lambda: window.wanted_visible)
+    manager._parent = SimpleNamespace(system_keyboard=keyboard)
+    manager.start_held = False
+    assert not manager._handle_system_keyboard_input(PAD_BUTTON_WEST, 1, False)
+    manager.start_held = True
+    assert manager._handle_system_keyboard_input(PAD_BUTTON_START, 1, False)
+    assert manager._handle_system_keyboard_input(PAD_BUTTON_WEST, 1, False)
+    assert manager._handle_system_keyboard_input(PAD_BUTTON_START, 0, False)
+    keyboard.send.assert_called_once_with('overlay')
+    SystemKeyboardWindow.command(window, 'overlay')
+    device = MagicMock()
+    worker._execute(device, *worker.commands.get_nowait())
+    assert [call.args for call in device.write.call_args_list] == [
+        (ecodes.EV_KEY, ecodes.KEY_END, 1), (ecodes.EV_KEY, ecodes.KEY_END, 0)]
+    assert device.syn.call_count == 2
+    window.wanted_visible = True
+    assert manager._handle_system_keyboard_input(PAD_BUTTON_WEST, 1, False)
+    keyboard.send.assert_called_with('button', 'backspace')
 
 
 def test_start_y_is_consumed_before_internal_search(application: QApplication) -> None:

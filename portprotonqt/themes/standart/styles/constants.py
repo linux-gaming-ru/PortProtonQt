@@ -5,6 +5,15 @@ theme_manager = ThemeManager()
 current_theme_name = ui_config.get_theme()
 
 # === Layout Constants ===
+# Shared Vulkan panel geometry and XCB hit targets (overlay_input.c).
+vulkanPanelSize = (320, 200)
+vulkanPanelRows = ((12, 48, 296, 40), (12, 92, 296, 36))
+vulkanPanelTitle = (48, 0, 188, 48)
+vulkanPanelTabs = ((4, 4, 44, 40), (236, 4, 44, 40))
+vulkanPanelClose = (284, 0, 36, 48)
+vulkanPanelInfo = (12, 134, 296, 32)
+vulkanPanelHints = (12, 166, 296, 28)
+vulkanPanelBarGap = 1
 color_boot_animation = "#000000"
 bootAnimationTimeoutMs = 30000
 bootAnimationFrameIntervalMs = 8

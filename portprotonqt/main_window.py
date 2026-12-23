@@ -590,7 +590,9 @@ class MainWindow(
 
         self.keyboard = VirtualKeyboard(self, self.theme)
         from portprotonqt.system_keyboard import SystemKeyboard
+        from portprotonqt.vulkan_overlay import VulkanOverlay
         self.system_keyboard = SystemKeyboard(self)
+        self.vulkan_overlay = VulkanOverlay(self)
         QTimer.singleShot(0, self, self._start_system_keyboard_after_boot)
 
         self.detail_animations = DetailPageAnimations(self, self.theme)
@@ -3724,6 +3726,9 @@ class MainWindow(
         startup_timer = getattr(self, "startup_load_timer", None)
         if startup_timer is not None:
             startup_timer.stop()
+        overlay = getattr(self, 'vulkan_overlay', None)
+        if overlay is not None:
+            overlay.shutdown()
         system_keyboard = getattr(self, 'system_keyboard', None)
         if system_keyboard is not None:
             system_keyboard.shutdown()

@@ -195,6 +195,7 @@ def get_toggle_settings():
         'PW_USE_EAC_AND_BE': _("Enable Easy Anti-Cheat and BattlEye runtimes"),
         # Vulkan layers
         'PW_USE_SYSTEM_VK_LAYERS': _("Use system Vulkan layers (MangoHud, vkBasalt, OBS, etc.)"),
+        'PW_INGAME_OVERLAY': _("PortProtonQt in-game overlay (End; X11/XWayland, without the PortProton runtime)"),
         'PW_USE_OBS_VKCAPTURE': _("Enable OBS Studio capture via obs-vkcapture"),
         # Wayland
         'PW_USE_NATIVE_WAYLAND': _("Enable experimental native Wayland support"),

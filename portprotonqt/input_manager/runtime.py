@@ -19,6 +19,7 @@ from portprotonqt.input_manager.constants import (
     PAD_DPAD_Y,
     SDL3_PLAYSTATION_TYPES,
     SDL3_XBOX_LIKE_TYPES,
+    SDL_GAMEPAD_AXIS_LEFTY,
     SDL_GAMEPAD_BUTTON_DPAD_DOWN,
     SDL_GAMEPAD_BUTTON_DPAD_LEFT,
     SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
@@ -260,6 +261,14 @@ class GamepadRuntimeMixin(InputMixin):
             self.select_held = value == 1
         if button_code == PAD_BUTTON_START:
             self.start_held = value == 1
+        overlay = getattr(self._parent, 'vulkan_overlay', None)
+        if overlay is not None and overlay.state is not None:
+            self.pending_menu_fullscreen_time = 0.0
+            if self.start_held:
+                self._start_consumed = True
+            if value:
+                overlay.button(button_code, self.start_held)
+            return
         emulation_combo = self._handle_emulation_combo(button_code, value)
         if self._handle_system_keyboard_input(button_code, value, emulation_combo):
             return
@@ -282,10 +291,13 @@ class GamepadRuntimeMixin(InputMixin):
             (button_code == PAD_BUTTON_START and self.select_held)
         )
         if emulation_combo:
-            self._set_keyboard_mouse_drag(False)
-            self.emulation_triggered = not self.emulation_triggered
-            self.pending_menu_fullscreen_time = 0.0
+            self.toggle_mouse_emulation()
         return emulation_combo
+
+    def toggle_mouse_emulation(self) -> None:
+        self._set_keyboard_mouse_drag(False)
+        self.emulation_triggered = not self.emulation_triggered
+        self.pending_menu_fullscreen_time = 0.0
 
     def _handle_system_keyboard_input(self, button_code: int, value: int, combo: bool) -> bool:
         keyboard = getattr(getattr(self, '_parent', None), 'system_keyboard', None)
@@ -303,6 +315,10 @@ class GamepadRuntimeMixin(InputMixin):
         if value and button_code in BUTTONS['prev_dir'] and self.start_held:
             self._start_consumed = True
             keyboard.toggle()
+            return True
+        if value and button_code in BUTTONS['add_game'] and self.start_held and not keyboard.isVisible():
+            self._start_consumed = True
+            keyboard.send('overlay')
             return True
         if keyboard.isVisible():
             if button_code in BUTTONS['confirm'] and self._is_mouse_emulation_active() and self.ui:
@@ -476,6 +492,17 @@ class GamepadRuntimeMixin(InputMixin):
             self._poll_button_events(active_gamepad, current_time)
             if getattr(self._parent, "boot_animation", None) is not None:
                 self.pending_menu_fullscreen_time = 0.0
+                return
+            overlay = getattr(self._parent, 'vulkan_overlay', None)
+            if overlay is not None and overlay.state is not None:
+                direction = self._read_dpad_button_axis(
+                    active_gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+                )
+                axis = active_gamepad.get_axis(SDL_GAMEPAD_AXIS_LEFTY)
+                horizontal = self._read_dpad_button_axis(
+                    active_gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+                )
+                overlay.move(direction or int(axis > self.dead_zone) - int(axis < -self.dead_zone), horizontal)
                 return
             self._handle_pending_menu_fullscreen(current_time)
             self._poll_hat_events(active_gamepad, current_time)

@@ -1,0 +1,13 @@
+{
+  "file_format_version": "1.2.0",
+  "layer": {
+    "name": "VK_LAYER_PORTPROTONQT_overlay",
+    "type": "GLOBAL",
+    "library_path": "@OVERLAY_LIBRARY@",
+    "api_version": "1.3.0",
+    "implementation_version": "1",
+    "description": "PortProtonQt in-game overlay",
+    "enable_environment": {"PORTPROTONQT_INGAME_OVERLAY": "1"},
+    "disable_environment": {"DISABLE_PORTPROTONQT_INGAME_OVERLAY": "1"}
+  }
+}

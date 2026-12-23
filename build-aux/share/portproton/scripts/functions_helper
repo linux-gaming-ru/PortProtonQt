@@ -4326,6 +4326,9 @@ pw_run () {
     if [[ "$PW_USE_RUNTIME" == 1 ]] \
     && [[ "$PW_WINE_USE" != "USE_SYSTEM_WINE" ]]
     then
+        if [[ "${PW_INGAME_OVERLAY:-0}" == "1" ]] ; then
+            print_warning 'The in-game overlay requires launching without the PortProton runtime'
+        fi
         unset PORT_SCRIPTS_PATH
         export OLDPWD="$(realpath "$PATH_TO_GAME")"
         if [[ "$PW_LOG" != 1 && "$PW_USE_TERMINAL" == 1 ]] ; then
@@ -4385,6 +4388,10 @@ pw_run () {
             echo
         fi
     else
+        local -a overlay_env=()
+        if [[ "${PW_INGAME_OVERLAY:-0}" == "1" ]] ; then
+            overlay_env=(env PORTPROTONQT_INGAME_OVERLAY=1)
+        fi
         if [[ "${PW_LOG}" == 1 ]] ; then
             echo "WINEDLLOVERRIDES=${WINEDLLOVERRIDES}" >> "${PW_LOG_FILE}"
             echo "------------------------------------" >> "${PW_LOG_FILE}"
@@ -4405,6 +4412,7 @@ pw_run () {
             ${PW_ADD_VAR_SLR} \
             ${PW_INHIBIT_SLR} \
             ${PW_TASKSET_SLR} \
+            "${overlay_env[@]}" \
             "${WINELOADER}" "$@" "${launch_arguments[@]}" &>>"${PW_LOG_FILE}"
             pw_game_exit_code=$?
             wait_wineserver
@@ -4426,6 +4434,7 @@ pw_run () {
             ${PW_ADD_VAR_SLR} \
             ${PW_INHIBIT_SLR} \
             ${PW_TASKSET_SLR} \
+            "${overlay_env[@]}" \
             "${WINELOADER}" "$@" "${launch_arguments[@]}"
             pw_game_exit_code=$?
             wait_wineserver
@@ -4861,7 +4870,7 @@ export -f gui_proton_downloader
 gui_edit_db () {
     KEY_EDIT_DB_GUI=$RANDOM
     DISABLE_EDIT_DB_LIST=""
-    PW_EDIT_DB_LIST=(PW_MANGOHUD PW_MANGOHUD_USER_CONF PW_VKBASALT PW_VKBASALT_USER_CONF
+    PW_EDIT_DB_LIST=(PW_MANGOHUD PW_MANGOHUD_USER_CONF PW_VKBASALT PW_VKBASALT_USER_CONF PW_INGAME_OVERLAY
     PW_VKBASALT_EFFECTS PW_VKBASALT_FFX_CAS PW_DGVOODOO2 PW_USE_SPECIALK PW_USE_RESHADE
     PW_RESHADE_EXE PW_RESHADE_API PW_RESHADE_FONT PW_RESHADE_SCREENSHOT_PATH
     PW_RESHADE_SCREENSHOT_KEY PW_RESHADE_OVERLAY_KEY PW_RESHADE_RENODX
