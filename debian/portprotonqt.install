@@ -1,6 +1,8 @@
 usr/bin/portprotonqt
 usr/bin/vk_gpu_info
 usr/lib/python3/dist-packages/portprotonqt/
+usr/lib/${DEB_HOST_MULTIARCH}/libportprotonqt_overlay.so
+usr/share/vulkan/implicit_layer.d/portprotonqt_overlay.json
 usr/lib/sysusers.d/portprotonqt.conf
 usr/lib/udev/rules.d/60-portprotonqt.rules
 usr/share/applications/ru.linux_gaming.PortProtonQt.desktop

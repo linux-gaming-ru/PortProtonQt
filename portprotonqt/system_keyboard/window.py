@@ -493,6 +493,8 @@ class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
             self.keyboard.update_keyboard()
         elif action == 'direction' and value in ('up', 'down', 'left', 'right'):
             self.keyboard.focusNextKey(value)
+        elif action == 'overlay' and self.ready and not self.wanted_visible:
+            self.worker.commands.put(('overlay', ()))
         elif action == 'button' and self.ready and self.wanted_visible:
             handlers = {'confirm': self.keyboard.activateFocusedKey, 'back': self.hide_keyboard,
                         'language': self.keyboard.on_lang_click, 'backspace': self.keyboard.on_backspace_pressed,

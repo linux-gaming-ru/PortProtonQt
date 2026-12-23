@@ -9,6 +9,7 @@ url="https://git.linux-gaming.ru/Linux-Gaming/PortProtonQt"
 license=('GPL-3.0')
 depends=('python-requests' 'python-babel' 'python-evdev' 'python-orjson'
     'python-psutil' 'python-tqdm' 'python-vdf' 'python-libarchive-c' 'pyside6' 'python-rapidfuzz' 'python-pefile' 'perl-image-exiftool' 'python-websocket-client' 'cabextract' 'unzip' 'curl' 'file' 'findutils' 'gawk' 'grep' 'tar' 'xz' 'zstd' 'gzip' 'unrar' 'qt6-svg' 'libwebp' 'libjxl' 'ffmpeg' 'pciutils' 'mesa-utils' 'vulkan-icd-loader' 'procps-ng' 'psmisc' '7zip' 'python-dbus-fast' 'sdl3' 'desktop-file-utils' 'wayland' 'libx11' 'xkeyboard-config')
+depends+=('libxcb')
 makedepends=('meson' 'ninja' 'vulkan-headers' 'gettext' 'sdl3')
 conflicts=("portprotonqt-steam-compat")
 provides=('portprotonqt-steam-compat')
@@ -30,7 +31,7 @@ pkgver() {
 }
 
 build() {
-    arch-meson PortProtonQt build -Dnightly=true
+    arch-meson PortProtonQt build -Dnightly=true -Dvulkan_overlay=enabled
     meson compile -C build
 }
 

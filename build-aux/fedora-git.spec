@@ -32,6 +32,7 @@ BuildRequires:  pkgconfig(libwebpdemux)
 BuildRequires:  pkgconfig(libjxl)
 BuildRequires:  pkgconfig(wayland-client)
 BuildRequires:  pkgconfig(x11)
+BuildRequires:  pkgconfig(xcb)
 BuildRequires:  gcc
 
 Obsoletes:      python3-%{pypi_name}-git < %{version}-%{release}
@@ -99,7 +100,8 @@ cd %{oname}
 %meson \
     -Dnightly=true \
     -Dpython_purelibdir=%{python3_sitelib} \
-    -Dudev_rulesdir=%{_udevrulesdir}
+    -Dudev_rulesdir=%{_udevrulesdir} \
+    -Dvulkan_overlay=enabled
 %meson_build
 
 %install
@@ -114,6 +116,8 @@ install -Dpm 0644 ./completions/_portprotonqt -t %{buildroot}%{zsh_completions_d
 %files -f %{oname}/%{pypi_name}.lang
 %{_bindir}/%{pypi_name}
 %{_bindir}/vk_gpu_info
+%{_libdir}/libportprotonqt_overlay.so
+%{_datadir}/vulkan/implicit_layer.d/portprotonqt_overlay.json
 %{python3_sitelib}/%{pypi_name}/
 %{_datadir}/icons/hicolor/scalable/apps/ru.linux_gaming.PortProtonQt.svg
 %{_metainfodir}/ru.linux_gaming.PortProtonQt.metainfo.xml

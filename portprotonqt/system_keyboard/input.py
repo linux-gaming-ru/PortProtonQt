@@ -129,6 +129,8 @@ class SystemInputWorker(QThread):
                 self._set_modifiers(device, ())
                 self.send_keys(device, chord)
             self._set_modifiers(device, codes)
+        elif action == 'overlay' and not self.enabled.is_set():
+            self.send_keys(device, (ecodes.KEY_END,))
         elif action == 'release':
             self.pending_super = False
             self._set_modifiers(device, ())

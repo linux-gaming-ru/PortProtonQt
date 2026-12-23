@@ -46,6 +46,26 @@ media_deps = [sdl3_dep, dependency('libavformat'), dependency('libavcodec', vers
 keyboard_deps = [dependency('wayland-client'), dependency('x11')]
 keyboard_sources = files('build-aux/src/keyboard_backend.c')
 
+vulkan_overlay_dep = dependency('vulkan', required: get_option('vulkan_overlay'))
+xcb_overlay_dep = dependency('xcb', required: get_option('vulkan_overlay'))
+if vulkan_overlay_dep.found() and xcb_overlay_dep.found() and not get_option('vulkan_overlay').disabled()
+  shared_library('portprotonqt_overlay',
+    'build-aux/src/overlay_layer.c',
+    'build-aux/src/overlay_vulkan.c',
+    'build-aux/src/overlay_input.c',
+    'build-aux/src/overlay_draw.c',
+    dependencies: [vulkan_overlay_dep, xcb_overlay_dep, dependency('threads'), dependency('x11')],
+    gnu_symbol_visibility: 'hidden',
+    install: true,
+  )
+  configure_file(
+    input: 'build-aux/portprotonqt_overlay.json.in',
+    output: 'portprotonqt_overlay.json',
+    configuration: {'OVERLAY_LIBRARY': prefix / get_option('libdir') / 'libportprotonqt_overlay.so'},
+    install_dir: datadir / 'vulkan/implicit_layer.d',
+  )
+endif
+
 # Install Python package
 subdir('portprotonqt')
 

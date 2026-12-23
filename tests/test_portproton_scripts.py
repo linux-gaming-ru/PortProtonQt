@@ -7,6 +7,41 @@ from pathlib import Path
 from pytest import mark, skip
 
 
+@mark.parametrize('enabled,runtime,logged', [
+    (False, False, False), (True, False, False), (True, False, True), (True, True, False),
+])
+def test_wine_ingame_overlay_scope(tmp_path: Path, enabled: bool, runtime: bool, logged: bool) -> None:
+    launcher = tmp_path / 'game'
+    launcher.write_text('#!/bin/sh\nprintf "overlay=%s\\n" "$PORTPROTONQT_INGAME_OVERLAY"\nexit 7\n')
+    launcher.chmod(0o755)
+    compositor = tmp_path / 'compositor'
+    compositor.write_text('#!/bin/sh\nprintf "compositor=%s\\n" "$PORTPROTONQT_INGAME_OVERLAY"\nexec "$@"\n')
+    compositor.chmod(0o755)
+    script = r'''
+source "$1"
+print_info() { :; }
+print_warning() { printf '%s\n' "$*" >&2; }
+wait_wineserver() { :; }
+file() { printf 'x86-64'; }
+pw_run game.exe
+'''
+    result = subprocess.run(
+        ['bash', '-c', script, 'bash', 'build-aux/share/portproton/scripts/functions_helper'],
+        capture_output=True, text=True, check=False,
+        env={
+            'PATH': os.defpath, 'HOME': str(tmp_path), 'WINELOADER': str(launcher),
+            'PATH_TO_GAME': str(tmp_path), 'PW_TMPFS_PATH': str(tmp_path), 'PW_RUN_GAMESCOPE': str(compositor),
+            'PW_INGAME_OVERLAY': str(int(enabled)), 'PW_USE_RUNTIME': str(int(runtime)), 'pw_runtime': 'env',
+            'PW_LOG': str(int(logged)), 'PW_LOG_FILE': str(tmp_path / 'wine.log'),
+        },
+    )
+    assert result.returncode == 7, (result.stdout, result.stderr)
+    output = (tmp_path / 'wine.log').read_text() if logged else result.stdout
+    assert 'compositor=\n' in output
+    assert f'overlay={"1" if enabled and not runtime else ""}\n' in output
+    assert ('in-game overlay requires' in result.stderr) == runtime
+
+
 @mark.parametrize("case", [
     ("0", "0", "", ""),
     ("1", "1", "", ""),

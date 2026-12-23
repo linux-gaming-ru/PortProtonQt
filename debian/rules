@@ -6,7 +6,8 @@
 override_dh_auto_configure:
 	dh_auto_configure -- \
 		-Dpython_purelibdir=/usr/lib/python3/dist-packages \
-		-Dudev_rulesdir=/usr/lib/udev/rules.d
+		-Dudev_rulesdir=/usr/lib/udev/rules.d \
+		-Dvulkan_overlay=enabled
 
 override_dh_auto_install:
 	dh_auto_install --destdir=debian/tmp

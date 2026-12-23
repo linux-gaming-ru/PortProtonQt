@@ -684,6 +684,7 @@ class ExeSettingsDialog(
 
         if self.game_source == "steam":
             self.blocked_keys.update({
+                "PW_INGAME_OVERLAY",
                 "PW_USE_GSTREAMER",
                 "PW_USE_RUNTIME",
                 "PW_DGVOODOO2",

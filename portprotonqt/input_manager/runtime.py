@@ -304,6 +304,10 @@ class GamepadRuntimeMixin(InputMixin):
             self._start_consumed = True
             keyboard.toggle()
             return True
+        if value and button_code in BUTTONS['add_game'] and self.start_held and not keyboard.isVisible():
+            self._start_consumed = True
+            keyboard.send('overlay')
+            return True
         if keyboard.isVisible():
             if button_code in BUTTONS['confirm'] and self._is_mouse_emulation_active() and self.ui:
                 self._set_keyboard_mouse_drag(bool(value))
