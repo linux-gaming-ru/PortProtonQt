@@ -26,6 +26,24 @@ then
     exit 1
 fi
 
+if [[ -r /proc/device-tree/compatible ]] \
+&& grep -zFxq 'apple,arm-platform' /proc/device-tree/compatible \
+&& [[ "$(getconf PAGESIZE)" =~ ^(16384|65536)$ ]] ; then
+    # Probe native 4 KiB support before falling back to a microVM.
+    for page_helper in userpages /usr/libexec/aurora/userpages /usr/lib/steam/steam-4k-pages ; do
+        command -v "$page_helper" >/dev/null || continue
+        page_command=("$page_helper")
+        [[ "$page_helper" == */steam-4k-pages ]] || page_command+=(4k)
+        if page_size="$("${page_command[@]}" getconf PAGESIZE 2>/dev/null)" \
+        && [[ "$page_size" == 4096 ]] ; then
+            exec "${page_command[@]}" bash "$PORT_SCRIPTS_PATH/start.sh" "$@"
+        fi
+    done
+    if command -v muvm >/dev/null ; then
+        exec muvm -i -- bash "$PORT_SCRIPTS_PATH/start.sh" "$@"
+    fi
+fi
+
 PORT_CONF_PATH="$(dirname "$PORT_SCRIPTS_PATH")/conf"
 
 if [[ -z "$PORT_DATA_PATH" ]] ; then

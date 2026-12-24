@@ -117,6 +117,74 @@ portwine_launch
     ]
 
 
+@mark.parametrize("platform,stack,expected", [
+    ((b"apple,arm-platform", "16384"), (True, "", True), "muvm"),
+    ((b"apple,arm-platform", "65536"), (True, "", True), "muvm"),
+    ((b"apple,arm-platform", "16384"), (True, "userpages", True), "userpages"),
+    ((b"apple,arm-platform", "16384"), (False, "aurora/userpages", True), "userpages"),
+    ((b"apple,arm-platform", "16384"), (True, "steam/steam-4k-pages", True), "steam-4k-pages"),
+    ((b"apple,arm-platform", "16384"), (True, "userpages", False), "muvm"),
+    ((b"apple,arm-platform", "4096"), (True, "userpages", True), ""),
+    ((b"apple,arm-platform", ""), (True, "userpages", True), ""),
+    ((b"apple,arm-platform-extra", "16384"), (True, "userpages", True), ""),
+    ((None, "16384"), (True, "", True), ""),
+    ((b"apple,arm-platform", "16384"), (False, "", True), ""),
+])
+def test_start_script_page_size(
+    tmp_path: Path, platform: tuple[bytes | None, str],
+    stack: tuple[bool, str, bool], expected: str,
+) -> None:
+    compatible, page_size = platform
+    has_muvm, helper, supports_4k = stack
+    device_tree = tmp_path / "compatible"
+    if compatible is not None:
+        device_tree.write_bytes(b"apple,test\0" + compatible + b"\0")
+    script = tmp_path / "start.sh"
+    source = Path("build-aux/share/portproton/scripts/start.sh").read_text()
+    bootstrap = source.split('\nPORT_CONF_PATH=', 1)[0]
+    script.write_text(
+        bootstrap.replace('/proc/device-tree/compatible', f'"{device_tree}"')
+        .replace('/usr/libexec/aurora/userpages', f'{tmp_path}/aurora/userpages')
+        .replace('/usr/lib/steam/steam-4k-pages', f'{tmp_path}/steam/steam-4k-pages')
+        + '\nprintf "%s\\n" "$@"\nexit 23\n'
+    )
+    for command in ("bash", "realpath", "dirname", "grep"):
+        executable = shutil.which(command)
+        assert executable is not None
+        (tmp_path / command).symlink_to(executable)
+    fake_id = tmp_path / "id"
+    fake_id.write_text('#!/bin/bash\necho 1000\n')
+    fake_id.chmod(0o755)
+    getconf = tmp_path / "getconf"
+    getconf.write_text('#!/bin/bash\n[[ "$1" == PAGESIZE ]] && echo "$PAGE_SIZE"\n')
+    getconf.chmod(0o755)
+    if helper:
+        launcher = tmp_path / helper
+        launcher.parent.mkdir(exist_ok=True)
+        launcher.write_text(
+            '#!/bin/bash\n'
+            'if [[ "${0##*/}" == userpages ]]; then [[ "$1" == 4k ]] || exit 2; shift; fi\n'
+            + ('export PAGE_SIZE=4096\n' if supports_4k else 'exit 1\n')
+            + '[[ "$1" == getconf ]] || echo "${0##*/}"\nexec "$@"\n'
+        )
+        launcher.chmod(0o755)
+    if has_muvm:
+        muvm = tmp_path / "muvm"
+        muvm.write_text(
+            '#!/bin/bash\n[[ "$1 $2" == "-i --" && "$PAGE_SIZE" != 4096 ]] || exit 1\n'
+            'echo muvm\nexport PAGE_SIZE=4096\nshift 2\nexec "$@"\n'
+        )
+        muvm.chmod(0o755)
+    args = ["gui", str(tmp_path / "Game with spaces.exe"), "--flag=two words"]
+    result = subprocess.run(
+        [str(tmp_path / "bash"), str(script), *args],
+        env={"PATH": str(tmp_path), "PAGE_SIZE": page_size},
+        capture_output=True, text=True, timeout=5,
+    )
+    assert result.returncode == 23, result.stderr
+    assert result.stdout.splitlines() == ([expected] if expected else []) + args
+
+
 @mark.parametrize("case", [
     ("0", "0", "", ""),
     ("1", "1", "", ""),
@@ -1248,9 +1316,12 @@ def test_reshade_font_link_stays_inside_prefix(tmp_path: Path, steam_play: bool)
     ("EXTREME_GN", "", "000011"),
     ("DENUVO", "", "000011"),
 ])
-def test_fex_preset_environment(tmp_path: Path, preset: str, default: str, options: str) -> None:
+@mark.parametrize("library", ["libwow64fex.so", "libarm64ecfex.so"])
+def test_fex_preset_environment(
+    tmp_path: Path, preset: str, default: str, options: str, library: str,
+) -> None:
     helper = Path("build-aux/share/portproton/scripts/functions_helper").resolve()
-    fex = tmp_path / "lib/wine/aarch64-unix/libwow64fex.so"
+    fex = tmp_path / "lib/wine/aarch64-unix" / library
     fex.parent.mkdir(parents=True)
     fex.touch()
     config = tmp_path / "share/fex-emu/Config.json"
