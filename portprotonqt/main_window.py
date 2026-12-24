@@ -181,12 +181,20 @@ class MainWindow(
     def hideEvent(self, event: QHideEvent) -> None:
         self._update_cursor_visibility()
         self._set_animated_covers_suspended(True)
+        if self.isHidden() and not getattr(self, "_shutdown_started", False):
+            for card in self.findChildren(GameCard):
+                if card.base_pixmap is not None and not card.coverLabel.pixmap().isNull():
+                    card.coverLabel.clear()
+            if hasattr(self, "game_library_manager"):
+                self.game_library_manager.load_visible_images()
         super().hideEvent(event)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         self._update_cursor_visibility()
         self._update_animated_covers_activity()
+        if hasattr(self, "game_library_manager"):
+            QTimer.singleShot(0, self, self.game_library_manager.load_visible_images)
 
     def _on_application_state_changed(self, _state: Qt.ApplicationState) -> None:
         self._update_cursor_visibility()
@@ -3777,6 +3785,8 @@ class MainWindow(
         for appid in list(getattr(self, "_steam_watches", {})):
             self._finish_steam_watch(appid)
         self.disc_image_manager.cleanup_iso_rw_paths()
+        if hasattr(self, "detail_page_manager"):
+            self.detail_page_manager.stop_store_size_requests()
         self._stopBackgroundWorkers()
 
         # Universal stop and delete timers

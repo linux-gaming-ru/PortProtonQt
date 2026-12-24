@@ -39,7 +39,11 @@ from portprotonqt.custom_widgets import AutoSizeButton
 from portprotonqt.downloader import Downloader
 from portprotonqt.virtual_keyboard import VirtualKeyboard
 from portprotonqt.localization import _
-from portprotonqt.image_utils import COVER_IMAGE_EXTENSIONS, set_animated_cover
+from portprotonqt.image_utils import (
+    COVER_IMAGE_EXTENSIONS,
+    cleanup_animated_cover,
+    set_animated_cover,
+)
 from portprotonqt.icon_extractor import generate_thumbnail
 from portprotonqt.dialogs.dialog_utils import create_dialog_hints_widget, update_dialog_hints
 
@@ -572,12 +576,16 @@ class AddGameDialog(DraggableDialog):
         """Handle window close."""
         if hasattr(self, 'keyboard'):
             self.keyboard.hide()
+        if getattr(self, 'coverPreview', None) is not None:
+            cleanup_animated_cover(self.coverPreview)
         super().closeEvent(event)
 
     def reject(self):
         """Handle Cancel button."""
         if hasattr(self, 'keyboard'):
             self.keyboard.hide()
+        if getattr(self, 'coverPreview', None) is not None:
+            cleanup_animated_cover(self.coverPreview)
         super().reject()
 
     def accept(self):
@@ -610,6 +618,8 @@ class AddGameDialog(DraggableDialog):
                     Path(temporary_path).unlink(missing_ok=True)
         if hasattr(self, 'keyboard'):
             self.keyboard.hide()
+        if getattr(self, 'coverPreview', None) is not None:
+            cleanup_animated_cover(self.coverPreview)
         super().accept()
 
     def browseIcon(self) -> None:

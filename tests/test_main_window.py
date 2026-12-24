@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 
 import psutil
 from pytest import MonkeyPatch, fixture, mark, raises
-from PySide6.QtCore import QEvent, QEventLoop, QObject, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QMouseEvent, QPixmap, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -382,7 +382,7 @@ def test_tray_exit_shuts_down_after_minimizing(monkeypatch: MonkeyPatch) -> None
         hide=MagicMock(), system_theme_watcher=watcher, startup_load_timer=MagicMock(),
         theme=SimpleNamespace(), game_library_manager=SimpleNamespace(sizeSlider=object()),
         game_processes={}, install_process=None, disc_image_manager=MagicMock(),
-        _stopBackgroundWorkers=MagicMock(),
+        detail_page_manager=MagicMock(), _stopBackgroundWorkers=MagicMock(),
     )
     monkeypatch.setattr(window_module.ui_config, "get_library_layout_mode", lambda _: "list")
     manager = TrayManager.__new__(TrayManager)
@@ -421,6 +421,7 @@ def test_tray_exit_shuts_down_after_minimizing(monkeypatch: MonkeyPatch) -> None
     switch_process.waitForFinished.assert_called_once_with()
     watcher.requestInterruption.assert_called_once_with()
     watcher.wait.assert_called_once_with()
+    window.detail_page_manager.stop_store_size_requests.assert_called_once_with()
     window._stopBackgroundWorkers.assert_called_once_with()
     tray_icon.hide.assert_called_once_with()
     tray_icon.deleteLater.assert_called_once_with()
@@ -454,6 +455,46 @@ def test_tray_exports_complete_menu_before_first_open(monkeypatch: MonkeyPatch) 
     icon.setContextMenu.side_effect = check_export
     manager = TrayManager(window)
     icon.setContextMenu.assert_called_once_with(manager.tray_menu)
+
+
+def test_tray_refresh_releases_dynamic_actions_and_submenus(monkeypatch: MonkeyPatch) -> None:
+    _application = QApplication.instance() or QApplication([])
+    from portprotonqt import tray_manager as tray_module
+
+    icon = MagicMock()
+    theme = MagicMock()
+    theme.get_icon.return_value = None
+    theme.get_available_themes.return_value = ["standart"]
+    monkeypatch.setattr(tray_module, "QSystemTrayIcon", lambda _parent: icon)
+    monkeypatch.setattr(tray_module, "ThemeManager", lambda: theme)
+    monkeypatch.setattr(tray_module.ui_config, "get_theme", lambda: "standart")
+    monkeypatch.setattr(tray_module.display_config, "get_tray_menu_mode", lambda: "compact")
+    monkeypatch.setattr(tray_module.favorites_config, "get_games", lambda: ["Game"])
+    window = cast(Any, QWidget())
+    window.games = [("Game", "", "", "", "", "/games/game.exe", "", "", "", "", 1, 0, "portproton")]
+    window.start_sh = ["portproton"]
+    window.stackedWidget = MagicMock()
+    window.stackedWidget.currentIndex.return_value = 0
+    window.tabButtons = {0: SimpleNamespace(text=lambda: "Library", isHidden=lambda: False)}
+    window.system_keyboard = SimpleNamespace(toggle=lambda: None)
+
+    manager = TrayManager(window)
+    manager.refresh_tray_menu()
+    _application.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    action_count = len(manager.tray_menu.findChildren(QAction))
+    menu_count = len(manager.tray_menu.findChildren(QMenu))
+
+    for _ in range(5):
+        manager.refresh_tray_menu()
+    _application.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    _application.processEvents()
+
+    assert len(manager.tray_menu.findChildren(QAction)) == action_count
+    assert len(manager.tray_menu.findChildren(QMenu)) == menu_count
+    assert len(window.findChildren(QAction)) == 2
+    assert not window.findChildren(QMenu)
 
 
 def test_minimal_tray_contains_game_actions() -> None:

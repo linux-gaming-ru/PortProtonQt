@@ -127,27 +127,17 @@ class GameCardAnimations:
             if animation_type in {"scale", "scale_fill"}
             else self._config_value("default_scale")
         )
-        self.setup_animations()
-        if (self.game_card._hovered or self.game_card._focused) and animation_type in {
-            "gradient", "glow",
-        }:
-            self._restart_gradient_animation()
         if self.game_card._hovered or self.game_card._focused:
+            self.setup_animations()
+            if animation_type in {"gradient", "glow"}:
+                self._restart_gradient_animation()
             self.start_pulse_animation()
         self.game_card.update()
 
     def setup_animations(self):
-        """Initialize animation properties based on theme."""
+        """Initialize the border-width animation on first interaction."""
         self.thickness_anim = QPropertyAnimation(self.game_card, QByteArray(b"borderWidth"))
         self.thickness_anim.setDuration(self._config_value("thickness_anim_duration"))
-
-        animation_type = self._animation_type()
-        if animation_type in {"gradient", "glow"}:
-            self.gradient_anim = QPropertyAnimation(self.game_card, QByteArray(b"gradientAngle"))
-            self.gradient_anim.setDuration(self._config_value("gradient_anim_duration"))
-        elif animation_type in {"scale", "scale_fill"}:
-            self.scale_anim = QPropertyAnimation(self.game_card, QByteArray(b"scale"))
-            self.scale_anim.setDuration(self._config_value("scale_anim_duration"))
 
     def start_pulse_animation(self):
         """Start pulse animation for border width when hovered or focused."""

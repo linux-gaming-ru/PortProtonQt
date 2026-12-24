@@ -8,11 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPixmap
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QScrollArea, QVBoxLayout, QWidget
 
 from portprotonqt.custom_widgets import FlowLayout, compute_layout
 from portprotonqt.game_card import AnimatedCard, GameCard
 from portprotonqt.game_library_manager import GameLibraryManager
+from portprotonqt.main_window import MainWindow
 from portprotonqt.theme_manager import load_theme
 from portprotonqt.config import ui_config
 
@@ -126,6 +127,201 @@ def test_card_resize_does_not_activate_whole_grid(
     loader.assert_called_once()
     card.stop_background_activity()
     parent.close()
+    app.processEvents()
+
+
+@pytest.mark.parametrize("theme_name", ["standart", "classic-light"])
+def test_offscreen_card_defers_widgets_until_scroll(
+    theme_name: str, tmp_config_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    area = QScrollArea()
+    area.resize(500, 500)
+    content = QWidget()
+    content.setFixedSize(450, 1800)
+    area.setWidget(content)
+    theme = load_theme(theme_name)
+    loader = MagicMock()
+    monkeypatch.setattr("portprotonqt.game_card.load_pixmap_async", loader)
+    card = GameCard("Test", "", "", "", "", "", "", "", "", "", 0, 0,
+                    "steam", select_callback=lambda _: None, theme=theme, parent=content,
+                    viewport_covers=True)
+    card.move(0, 1300)
+    manager = GameLibraryManager(MagicMock(), theme, None)
+    manager.gamesListWidget = content
+    manager.game_card_cache[("Test", "")] = card
+    area.verticalScrollBar().valueChanged.connect(manager.load_visible_images)
+    area.show()
+    app.processEvents()
+    manager.load_visible_images()
+    card.update_card_size(180)
+    card.update_badge_visibility(card.display_filter)
+    card.refresh_theme(theme)
+    size = card.size()
+    assert card.layout() is None
+    assert card.graphicsEffect() is None
+    loader.assert_not_called()
+    area.verticalScrollBar().setValue(1200)
+    app.processEvents()
+    manager.load_visible_images()
+    loader.assert_called_once()
+    assert card.size() == size
+    assert card.layout() is not None
+    assert card.coverLabel.isVisible()
+    area.close()
+
+
+@pytest.mark.parametrize("list_layout", [False, True])
+def test_scrolling_releases_offscreen_covers_and_discards_late_results(
+    list_layout: bool, tmp_config_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    area = QScrollArea()
+    area.resize(500, 500)
+    content = QWidget()
+    content.setFixedSize(450, 1800)
+    area.setWidget(content)
+    theme = load_theme("standart" if not list_layout else "classic-light")
+    loader = MagicMock()
+    monkeypatch.setattr("portprotonqt.game_card.load_pixmap_async", loader)
+    card = GameCard("Test", "", "", "", "", "", "", "", "", "", 0, 0,
+                    "steam", select_callback=lambda _: None, theme=theme, parent=content,
+                    viewport_covers=True)
+    assert card.list_layout == list_layout
+    manager = GameLibraryManager(MagicMock(), theme, None)
+    manager.gamesListWidget = content
+    manager.game_card_cache[("Test", "")] = card
+    scrollbar = area.verticalScrollBar()
+    scrollbar.valueChanged.connect(manager.load_visible_images)
+    area.show()
+    app.processEvents()
+    loader.assert_called_once()
+    manager.load_visible_images()
+    loader.assert_called_once()
+    cover = QPixmap(250, 375)
+    cover.fill(QColor("red"))
+    loader.call_args.args[3](cover)
+    app.processEvents()
+    assert not card.coverLabel.pixmap().isNull()
+
+    scrollbar.setValue(scrollbar.maximum())
+    assert card.coverLabel.pixmap().isNull()
+    assert card.base_pixmap is None
+    loader.call_args.args[3](cover)
+    app.processEvents()
+    assert card.base_pixmap is None
+    loader.assert_called_once()
+
+    scrollbar.setValue(0)
+    assert loader.call_count == 2
+    latest = QPixmap(250, 375)
+    latest.fill(QColor("blue"))
+    loader.call_args.args[3](latest)
+    app.processEvents()
+    image = card.coverLabel.pixmap().toImage()
+    assert not image.isNull()
+    assert image.pixelColor(image.width() // 2, image.height() // 2) == QColor("blue")
+    area.close()
+
+
+def test_scrolling_keeps_nearby_covers_loaded(
+    tmp_config_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    area = QScrollArea()
+    area.resize(500, 500)
+    content = QWidget()
+    content.setFixedSize(450, 1800)
+    area.setWidget(content)
+    theme = load_theme("standart")
+    loader = MagicMock()
+    monkeypatch.setattr("portprotonqt.game_card.load_pixmap_async", loader)
+    card = GameCard("Test", "", "", "", "", "", "", "", "", "", 0, 0,
+                    "steam", select_callback=lambda _: None, theme=theme, parent=content,
+                    viewport_covers=True, card_width=100)
+    manager = GameLibraryManager(MagicMock(), theme, None)
+    manager.gamesListWidget = content
+    manager.game_card_cache[("Test", "")] = card
+    manager.card_width = 150
+    scrollbar = area.verticalScrollBar()
+    scrollbar.valueChanged.connect(manager.load_visible_images)
+    area.show()
+    app.processEvents()
+    cover = QPixmap(100, 150)
+    cover.fill(QColor("red"))
+    loader.call_args.args[3](cover)
+    app.processEvents()
+    assert not card.coverLabel.pixmap().isNull()
+
+    card_bottom = card.geometry().bottom()
+    scrollbar.setValue(card_bottom + 50)
+    assert card.base_pixmap is not None
+    assert not card.coverLabel.pixmap().isNull()
+
+    scrollbar.setValue(card_bottom + manager.card_width + 50)
+    assert card.base_pixmap is None
+    assert card.coverLabel.pixmap().isNull()
+    area.close()
+
+
+@pytest.mark.parametrize("viewport_covers", [False, True])
+def test_tray_releases_cover_memory_and_restores_latest_image(
+    viewport_covers: bool, tmp_config_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow.__new__(MainWindow)
+    QMainWindow.__init__(window)
+    monkeypatch.setattr(window, "_update_animated_covers_activity", MagicMock())
+    monkeypatch.setattr(window, "_set_animated_covers_suspended", MagicMock())
+    cover_loader = MagicMock()
+    monkeypatch.setattr("portprotonqt.game_card.load_pixmap_async", cover_loader)
+    theme = load_theme("standart")
+    content = QWidget()
+    window.setCentralWidget(content)
+    manager = GameLibraryManager(window, theme, None)
+    manager.gamesListWidget = content
+    window.game_library_manager = manager
+    card = GameCard("Test", "", "", "", "", "", "", "", "", "", 0, 0,
+                    "steam", select_callback=lambda _: None, theme=theme, parent=content,
+                    viewport_covers=viewport_covers)
+    assert card.animations.thickness_anim is None
+    assert card.animations.gradient_anim is None
+    assert card.animations.scale_anim is None
+    if viewport_covers:
+        manager.game_card_cache[("Test", "")] = card
+    window.show()
+    app.processEvents()
+    assert card.shadow.isEnabled()
+    cover = QPixmap(250, 375)
+    cover.fill(QColor("red"))
+    card.on_cover_loaded(cover)
+    assert not card.coverLabel.pixmap().isNull()
+
+    window.hide()
+    assert not card.shadow.isEnabled()
+    assert card.coverLabel.pixmap().isNull()
+    assert card.base_pixmap is (None if viewport_covers else cover)
+    latest = QPixmap(250, 375)
+    latest.fill(QColor("blue"))
+    card.coverReady.emit(latest)
+    app.processEvents()
+    assert card.coverLabel.pixmap().isNull()
+
+    if viewport_covers:
+        assert card.base_pixmap is None
+    window.show()
+    app.processEvents()
+    assert card.shadow.isEnabled()
+    if viewport_covers:
+        assert cover_loader.call_count == 2
+        cover_loader.call_args.args[3](latest)
+        app.processEvents()
+    else:
+        cover_loader.assert_called_once()
+    image = card.coverLabel.pixmap().toImage()
+    assert not image.isNull()
+    assert image.pixelColor(image.width() // 2, image.height() // 2) == QColor("blue")
+    window.deleteLater()
     app.processEvents()
 
 

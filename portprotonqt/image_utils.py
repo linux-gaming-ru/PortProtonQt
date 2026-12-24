@@ -268,6 +268,8 @@ def cleanup_animated_cover(label: QLabel) -> None:
     if movie is None:
         return
     try:
+        if isinstance(movie, _MediaAnimatedCover):
+            label.removeEventFilter(movie)
         movie.stop()
         label.clear()
         label.clearMask()

@@ -247,7 +247,6 @@ class AnimatedCard(QFrame):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.animations = GameCardAnimations(self, theme)
-        self.animations.setup_animations()
 
     def update_scale(self) -> None:
         width, height = self.animation_base_size
@@ -340,6 +339,11 @@ class AnimatedCard(QFrame):
 
 
 class GameCard(AnimatedCard):
+    _LAZY_UI_ATTRS = frozenset({
+        "layout_", "coverWidget", "coverLabel", "shadow", "favoriteLabel",
+        "protondbLabel", "steamLabel", "gogLabel", "egsLabel", "nativeLabel",
+        "portprotonLabel", "ppdbLabel", "anticheatLabel", "nameLabel",
+    })
     coverReady = Signal(object)
     coverAnimationChecked = Signal(str, int, int, bool)
     editShortcutRequested = Signal(str, str, str)
@@ -357,9 +361,10 @@ class GameCard(AnimatedCard):
         last_launch, formatted_playtime, protondb_tier, anticheat_status,
         last_launch_ts, playtime_seconds, game_source, anticheat_slug="",
         ppdb_id="", ppdb_rating="", protondb_appid="", *, select_callback, theme=None,
-        card_width=250, parent=None, context_menu_manager=None
+        card_width=250, parent=None, context_menu_manager=None, viewport_covers: bool = False
     ):
         super().__init__(parent)
+        self._ui_built = False
         self.coverReady.connect(self.on_cover_loaded, Qt.ConnectionType.QueuedConnection)
         self.coverAnimationChecked.connect(
             self._on_cover_animation_checked, Qt.ConnectionType.QueuedConnection,
@@ -384,6 +389,9 @@ class GameCard(AnimatedCard):
         self.playtime_seconds = playtime_seconds
         self.base_card_width = card_width
         self.base_pixmap = None
+        self._viewport_covers = viewport_covers
+        self._render_static_cover = not viewport_covers
+        self._cover_load_width: int | None = None
         self.base_font_size = None
         self.animated_cover_path = ""
 
@@ -436,36 +444,77 @@ class GameCard(AnimatedCard):
             else "GAME_CARD_WINDOW_STYLE"
         )
         self.setProperty("theme_style_name", card_style_name)
+        self.setup_card_animations(self.theme, self.card_layout_cfg)
+        self.is_favorite = self.name in set(favorites_config.get_games())
+        self._favorite_icon_state = self.is_favorite
+        if self._viewport_covers:
+            self.update_scale()
+        else:
+            self._ensure_ui()
+            self._load_cover_image(cover_path or "")
+
+    def __getattr__(self, name: str) -> Any:
+        if name in self._LAZY_UI_ATTRS and not self.__dict__.get("_ui_built", False):
+            self._ensure_ui()
+            return self.__dict__[name]
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def _ensure_ui(self) -> None:
+        if getattr(self, "_ui_built", False):
+            return
+        self._ui_built = True
+        self._build_ui()
+
+    def _build_ui(self) -> None:
         card_style = (
             self.theme.GAME_CARD_VERTICAL_STYLE
             if self.vertical_layout
             else self.theme.GAME_CARD_WINDOW_STYLE
         )
         self.setStyleSheet(card_style)
-        self.setup_card_animations(self.theme, self.card_layout_cfg)
+        self._create_shadow_and_layout()
+        self._create_cover_widget()
+        self._create_favorite_label()
+        self._create_info_badges()
+        self._create_source_corners()
+        self.layout_.addWidget(self.coverWidget)
+        self._create_name_label()
+        if self.list_layout and not self.vertical_layout:
+            self.layout_.addStretch()
+        font_size = self.nameLabel.font().pointSizeF()
+        self.base_font_size = font_size if font_size > 0 else 10.0
+        self.update_scale()
+        self.updateGeometry()
+        parent = self.parentWidget()
+        if parent:
+            layout = parent.layout()
+            if layout:
+                layout.invalidate()
+            parent.updateGeometry()
 
+    def _create_shadow_and_layout(self) -> None:
         self.shadow = QGraphicsDropShadowEffect(self)
         self.shadow.setBlurRadius(self.theme.shadow_blur_radius)
         self.shadow.setColor(QColor(self.theme.color_shadow_card))
         self.shadow.setOffset(*self.theme.shadow_offset)
         self.setGraphicsEffect(self.shadow)
-
         if self.list_layout:
             self.layout_ = QHBoxLayout(self)
             self.layout_.setSpacing(self.card_layout_cfg.get("spacing", 12))
         else:
             self.layout_ = QVBoxLayout(self)
             self.layout_.setSpacing(self.card_layout_cfg.get("spacing", 5))
-        self.layout_.setContentsMargins(self.base_extra_margin // 2, self.base_extra_margin // 2, self.base_extra_margin // 2, self.base_extra_margin // 2)
+        margin = self.base_extra_margin // 2
+        self.layout_.setContentsMargins(margin, margin, margin, margin)
 
+    def _create_cover_widget(self) -> None:
         self.coverWidget = QWidget(self)
         if self.list_layout:
             self.coverWidget.setProperty("theme_style_name", "COVER_WIDGET_STYLE")
             self.coverWidget.setStyleSheet(self.theme.COVER_WIDGET_STYLE)
-        coverLayout = QStackedLayout(self.coverWidget)
-        coverLayout.setContentsMargins(0, 0, 0, 0)
-        coverLayout.setStackingMode(QStackedLayout.StackingMode.StackAll)
-
+        cover_layout = QStackedLayout(self.coverWidget)
+        cover_layout.setContentsMargins(0, 0, 0, 0)
+        cover_layout.setStackingMode(QStackedLayout.StackingMode.StackAll)
         self.coverLabel = QLabel(self.coverWidget)
         self.coverLabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.coverLabel.setStyleSheet(self.theme.COVER_LABEL_STYLE)
@@ -476,78 +525,75 @@ class GameCard(AnimatedCard):
             self.coverOpacity = QGraphicsOpacityEffect(self.coverLabel)
             self.coverOpacity.setOpacity(self.theme.missing_exe_cover_opacity)
             self.coverLabel.setGraphicsEffect(self.coverOpacity)
-        coverLayout.addWidget(self.coverLabel)
+        cover_layout.addWidget(self.coverLabel)
 
-        self._load_cover_image(cover_path or "")
-
+    def _create_favorite_label(self) -> None:
         self.favoriteLabel = ClickableLabel(self.coverWidget)
         self.favoriteLabel.clicked.connect(self.toggle_favorite)
-        self.is_favorite = self.name in set(favorites_config.get_games())
-        self._favorite_icon_state = self.is_favorite
-        self.update_favorite_icon()
-        self.favoriteLabel.raise_()
         if self.list_layout:
             self.favoriteLabel.setVisible(False)
+        self.update_favorite_icon()
+        self.favoriteLabel.raise_()
 
-        if not self.economy_mode and is_valid_protondb_tier(protondb_tier):
-            icon = self.theme_manager.get_icon("platinum-gold", self.current_theme_name, as_path=True)
-            self.protondbLabel = ClickableLabel(
-                "ProtonDB",
-                icon=icon,
-                parent=self.coverWidget,
-                font_scale_factor=0.06
-            )
-            self.protondbLabel.setStyleSheet(self.theme.get_protondb_badge_style(protondb_tier))
-            self.protondbLabel.setCardWidth(card_width)
+    def _create_info_badges(self) -> None:
+        self._create_protondb_badge()
+        self._create_ppdb_badge()
+        self._create_anticheat_badge()
+
+    def _create_protondb_badge(self) -> None:
+        if self.economy_mode or not is_valid_protondb_tier(self.protondb_tier):
+            self.protondbLabel = None
+            return
+        icon = self.theme_manager.get_icon("platinum-gold", self.current_theme_name, as_path=True)
+        badge = ClickableLabel(
+            "ProtonDB", icon=icon, parent=self.coverWidget, font_scale_factor=0.06
+        )
+        badge.setStyleSheet(self.theme.get_protondb_badge_style(self.protondb_tier))
+        badge.setCardWidth(self.base_card_width)
+        badge.clicked.connect(self.open_protondb_report)
+        self.protondbLabel = badge
+
+    def _create_ppdb_badge(self) -> None:
+        if not self.ppdb_visible:
+            self.ppdbLabel = None
+            return
+        portproton_icon = self.theme_manager.get_icon("badge_portproton", as_path=True)
+        badge = ClickableLabel(
+            "PPDB", icon=portproton_icon, parent=self.coverWidget, font_scale_factor=0.06
+        )
+        if self.ppdb_rating:
+            badge.setStyleSheet(self.theme.get_ppdb_badge_style(self.ppdb_rating))
         else:
-            self.protondbLabel = ClickableLabel("", parent=self.coverWidget)
-            self.protondbLabel.setVisible(False)
+            badge.setStyleSheet(self.theme.STEAM_BADGE_STYLE)
+        badge.setCardWidth(self.base_card_width)
+        badge.clicked.connect(self.open_ppdb_page)
+        self.ppdbLabel = badge
 
+    def _create_anticheat_badge(self) -> None:
+        anticheat_text = "" if self.economy_mode else self.getAntiCheatText(self.anticheat_status)
+        if not anticheat_text:
+            self.anticheatLabel = None
+            return
+        icon_filename = self.getAntiCheatIconFilename(self.anticheat_status)
+        icon = self.theme_manager.get_icon(icon_filename, self.current_theme_name, as_path=True)
+        badge = ClickableLabel(
+            anticheat_text, icon=icon, parent=self.coverWidget, font_scale_factor=0.06
+        )
+        badge.setStyleSheet(self.theme.get_anticheat_badge_style(self.anticheat_status))
+        badge.setCardWidth(self.base_card_width)
+        badge.clicked.connect(self.open_weanticheatyet_page)
+        self.anticheatLabel = badge
+
+    def _create_source_corners(self) -> None:
         self.steamLabel = self._create_source_corner("badge_steam") if self.steam_visible else None
         self.gogLabel = self._create_source_corner("badge_gog") if self.gog_visible else None
         self.egsLabel = self._create_source_corner("badge_egs") if self.egs_visible else None
         self.nativeLabel = self._create_source_corner("badge_native") if self.native_visible else None
-        self.portprotonLabel = self._create_source_corner("badge_portproton") if self.portproton_visible else None
+        self.portprotonLabel = (
+            self._create_source_corner("badge_portproton") if self.portproton_visible else None
+        )
 
-        if self.ppdb_visible:
-            portproton_icon = self.theme_manager.get_icon("badge_portproton", as_path=True)
-            self.ppdbLabel = ClickableLabel(
-                "PPDB",
-                icon=portproton_icon,
-                parent=self.coverWidget,
-                font_scale_factor=0.06
-            )
-            if self.ppdb_rating:
-                self.ppdbLabel.setStyleSheet(self.theme.get_ppdb_badge_style(self.ppdb_rating))
-            else:
-                self.ppdbLabel.setStyleSheet(self.theme.STEAM_BADGE_STYLE)
-            self.ppdbLabel.setCardWidth(card_width)
-        else:
-            self.ppdbLabel = ClickableLabel("", parent=self.coverWidget)
-            self.ppdbLabel.setVisible(False)
-
-        anticheat_text = "" if self.economy_mode else self.getAntiCheatText(anticheat_status)
-        if anticheat_text:
-            icon_filename = self.getAntiCheatIconFilename(anticheat_status)
-            icon = self.theme_manager.get_icon(icon_filename, self.current_theme_name, as_path=True)
-            self.anticheatLabel = ClickableLabel(
-                anticheat_text,
-                icon=icon,
-                parent=self.coverWidget,
-                font_scale_factor=0.06
-            )
-            self.anticheatLabel.setStyleSheet(self.theme.get_anticheat_badge_style(anticheat_status))
-            self.anticheatLabel.setCardWidth(card_width)
-        else:
-            self.anticheatLabel = ClickableLabel("", parent=self.coverWidget)
-            self.anticheatLabel.setVisible(False)
-
-        self.protondbLabel.clicked.connect(self.open_protondb_report)
-        self.ppdbLabel.clicked.connect(self.open_ppdb_page)
-        self.anticheatLabel.clicked.connect(self.open_weanticheatyet_page)
-
-        self.layout_.addWidget(self.coverWidget)
-
+    def _create_name_label(self) -> None:
         self.nameLabel = QLabel(self._get_display_name(), self)
         if self.list_layout:
             self.nameLabel.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
@@ -566,7 +612,6 @@ class GameCard(AnimatedCard):
             self.nameLabel.setProperty(
                 "theme_style_name", "GAME_CARD_VERTICAL_NAME_STYLE"
             )
-        if self.vertical_layout:
             stretches = self.theme.GAME_CARD_VERTICAL["column_stretches"]
             self.layout_.addWidget(self.nameLabel, stretches[0])
             for text, stretch in zip(
@@ -576,29 +621,11 @@ class GameCard(AnimatedCard):
             ):
                 label = QLabel(self, text=text)
                 label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                label.setProperty(
-                    "theme_style_name", "GAME_CARD_COLUMN_LABEL_STYLE"
-                )
+                label.setProperty("theme_style_name", "GAME_CARD_COLUMN_LABEL_STYLE")
                 label.setStyleSheet(self.theme.GAME_CARD_COLUMN_LABEL_STYLE)
                 self.layout_.addWidget(label, stretch)
         else:
             self.layout_.addWidget(self.nameLabel)
-        if self.list_layout and not self.vertical_layout:
-            self.layout_.addStretch()
-
-        font_size = self.nameLabel.font().pointSizeF()
-        self.base_font_size = font_size if font_size > 0 else 10.0
-
-        self.update_scale()
-
-        # Force initial layout update to ensure correct geometry
-        self.updateGeometry()
-        parent = self.parentWidget()
-        if parent:
-            layout = parent.layout()
-            if layout:
-                layout.invalidate()
-            parent.updateGeometry()
 
     def _create_source_corner(self, icon_name: str) -> SourceCorner:
         corner = SourceCorner(
@@ -626,6 +653,10 @@ class GameCard(AnimatedCard):
         self.card_geometry_cfg = self._get_card_geometry_config(theme)
         default_margin = 8 if self.list_layout else 20
         self.base_extra_margin = self.card_layout_cfg.get("extra_margin", default_margin)
+        if not self._ui_built:
+            self.animations.refresh_theme(theme)
+            self.update_scale()
+            return
         spacing = self.card_layout_cfg.get("spacing", 12 if self.list_layout else 5)
         self.layout_.setSpacing(spacing)
         margin = self.base_extra_margin // 2
@@ -635,18 +666,18 @@ class GameCard(AnimatedCard):
         self.shadow.setOffset(*theme.shadow_offset)
         if hasattr(self, "coverOpacity"):
             self.coverOpacity.setOpacity(theme.missing_exe_cover_opacity)
-        if is_valid_protondb_tier(self.protondb_tier):
+        if self.protondbLabel is not None and is_valid_protondb_tier(self.protondb_tier):
             self.protondbLabel.setStyleSheet(
                 theme.get_protondb_badge_style(self.protondb_tier)
             )
-        if self.ppdb_id:
+        if self.ppdbLabel is not None and self.ppdb_id:
             ppdb_style = (
                 theme.get_ppdb_badge_style(self.ppdb_rating)
                 if self.ppdb_rating
                 else theme.STEAM_BADGE_STYLE
             )
             self.ppdbLabel.setStyleSheet(ppdb_style)
-        if self.getAntiCheatText(self.anticheat_status):
+        if self.anticheatLabel is not None and self.getAntiCheatText(self.anticheat_status):
             self.anticheatLabel.setStyleSheet(
                 theme.get_anticheat_badge_style(self.anticheat_status)
             )
@@ -720,11 +751,21 @@ class GameCard(AnimatedCard):
         return config
 
     def on_cover_loaded(self, pixmap):
+        requested_width = self._cover_load_width
+        self._cover_load_width = None
+        if self._viewport_covers and not self._render_static_cover:
+            return
         self.animated_cover_path = ""
         self.base_pixmap = pixmap
         self.update_cover_pixmap()
+        if requested_width is not None and not self.list_layout and requested_width < self.base_card_width:
+            self._load_cover_image(self.cover_path or "")
 
     def _load_cover_image(self, cover_path: str) -> None:
+        if self._viewport_covers:
+            if not self._render_static_cover or self._cover_load_width is not None:
+                return
+            self._cover_load_width = self.base_card_width
         if self.list_layout:
             cover_size = self.card_layout_cfg.get("cover_load_size", 64)
             width = cover_size
@@ -750,6 +791,9 @@ class GameCard(AnimatedCard):
     def _on_cover_animation_checked(
         self, cover_path: str, width: int, height: int, animated: bool,
     ) -> None:
+        if self._viewport_covers and not self._render_static_cover:
+            self._cover_load_width = None
+            return
         if animated and self._set_animated_cover(cover_path, width, height):
             return
         self._load_static_cover(cover_path, width, height)
@@ -783,6 +827,7 @@ class GameCard(AnimatedCard):
         if not set_animated_cover(self.coverLabel, cover_path, width, height, radius):
             return False
         self.animated_cover_path = cover_path
+        self._cover_load_width = None
         self.base_pixmap = None
         return True
 
@@ -801,6 +846,26 @@ class GameCard(AnimatedCard):
             return
         set_animated_cover_paused(self.coverLabel, paused)
 
+    def set_cover_in_view(self, in_view: bool) -> None:
+        if in_view:
+            self._ensure_ui()
+        self._render_static_cover = in_view
+        if not in_view:
+            if self.animated_cover_path and self._viewport_covers:
+                cleanup_animated_cover(self.coverLabel)
+                self.animated_cover_path = ""
+            if self.base_pixmap is not None:
+                self.coverLabel.clear()
+                if self._viewport_covers:
+                    self.base_pixmap = None
+            return
+        if self.animated_cover_path:
+            return
+        if self.base_pixmap is None and self._viewport_covers and self._cover_load_width is None:
+            self._load_cover_image(self.cover_path or "")
+        elif self.base_pixmap is not None and self.coverLabel.pixmap().isNull():
+            self.update_cover_pixmap()
+
     def stop_background_activity(self) -> None:
         self.set_animated_cover_paused(True)
         self._hovered = False
@@ -812,11 +877,15 @@ class GameCard(AnimatedCard):
         # Check if the coverLabel still exists before trying to update it
         # This prevents the "Internal C++ object already deleted" error when
         # the widget has been destroyed but the async callback still executes
-        if not hasattr(self, 'coverLabel') or self.coverLabel is None:
+        if self.__dict__.get('coverLabel') is None:
             return
 
         if self.animated_cover_path:
             self._update_animated_cover_size()
+            return
+
+        window = self.window()
+        if not self._render_static_cover or (window is not self and window.isHidden()):
             return
 
         if self.base_pixmap and not self.base_pixmap.isNull():
@@ -850,7 +919,7 @@ class GameCard(AnimatedCard):
                 pass
 
     def _position_badges(self, current_width):
-        if not hasattr(self, 'coverLabel') or self.coverLabel is None:
+        if self.__dict__.get('coverLabel') is None:
             return
 
         right_margin = int(8 * self._scale)
@@ -922,9 +991,9 @@ class GameCard(AnimatedCard):
                 pass
 
         try:
-            self.anticheatLabel.raise_()
-            self.ppdbLabel.raise_()
-            self.protondbLabel.raise_()
+            for _, badge in reversed(info_badges):
+                if badge is not None:
+                    badge.raise_()
             for is_visible, ribbon in source_ribbons:
                 if is_visible and ribbon is not None:
                     ribbon.raise_()
@@ -932,13 +1001,10 @@ class GameCard(AnimatedCard):
             pass
 
     def update_scale(self):
-        # Check if the card has been destroyed before updating
-        if not hasattr(self, 'coverLabel') or self.coverLabel is None:
-            return
-
         scaled_width = int(self.base_card_width * self._scale)
         scaled_extra = int(self.base_extra_margin * self._scale)
-        self.layout_.setContentsMargins(scaled_extra // 2, scaled_extra // 2, scaled_extra // 2, scaled_extra // 2)
+        if self._ui_built:
+            self.layout_.setContentsMargins(*(scaled_extra // 2,) * 4)
         if self.list_layout:
             row_height = max(
                 self.card_layout_cfg.get("min_row_height", 68),
@@ -958,6 +1024,8 @@ class GameCard(AnimatedCard):
                 )
             else:
                 self.setFixedSize(scaled_width + scaled_extra, row_height + scaled_extra)
+            if not self._ui_built:
+                return
             self.coverWidget.setFixedSize(icon_size + margin_left, icon_size)
             self.coverWidget.setContentsMargins(margin_left, 0, 0, 0)
             self.coverLabel.setFixedSize(icon_size, icon_size)
@@ -971,6 +1039,8 @@ class GameCard(AnimatedCard):
             self.setFixedSize(scaled_width + scaled_extra, scaled_height + scaled_extra)
             cover_ratio = self.card_geometry_cfg.get("cover_aspect_ratio", 1.5)
             cover_height = int(scaled_width * cover_ratio)
+            if not self._ui_built:
+                return
             self.coverWidget.setFixedSize(scaled_width, cover_height)
             self.coverLabel.setFixedSize(scaled_width, cover_height)
 
@@ -1059,10 +1129,6 @@ class GameCard(AnimatedCard):
         self.update_scale()
 
     def update_badge_visibility(self, display_filter: str):
-        # Check if the card has been destroyed before updating
-        if not hasattr(self, 'coverLabel') or self.coverLabel is None:
-            return
-
         self.display_filter = display_filter
         self.economy_mode = ui_config.get_economy_mode()
         self.steam_visible = str(self.game_source).lower() == "steam"
@@ -1071,6 +1137,8 @@ class GameCard(AnimatedCard):
         self.native_visible = str(self.game_source).lower() == "native"
         self.portproton_visible = str(self.game_source).lower() == "portproton"
         self.ppdb_visible = bool(self.ppdb_id) and not self.economy_mode
+        if not self._ui_built:
+            return
         protondb_visible = is_valid_protondb_tier(self.protondb_tier) and not self.economy_mode
         anticheat_visible = bool(self.getAntiCheatText(self.anticheat_status)) and not self.economy_mode
 
@@ -1085,9 +1153,13 @@ class GameCard(AnimatedCard):
             ):
                 if ribbon is not None:
                     ribbon.setVisible(visible)
-            self.ppdbLabel.setVisible(self.ppdb_visible and not hidden_badges)
-            self.protondbLabel.setVisible(protondb_visible and not hidden_badges)
-            self.anticheatLabel.setVisible(anticheat_visible and not hidden_badges)
+            for visible, badge in (
+                (self.ppdb_visible, self.ppdbLabel),
+                (protondb_visible, self.protondbLabel),
+                (anticheat_visible, self.anticheatLabel),
+            ):
+                if badge is not None:
+                    badge.setVisible(visible and not hidden_badges)
         except RuntimeError:
             # Handle the case where the Qt object was deleted
             return
@@ -1106,7 +1178,7 @@ class GameCard(AnimatedCard):
             parent.updateGeometry()
 
     def _on_badge_width_changed(self):
-        if not hasattr(self, 'coverLabel') or self.coverLabel is None:
+        if self.__dict__.get('coverLabel') is None:
             return
         badge_host_width = self.coverWidget.width()
         self._position_badges(badge_host_width)
@@ -1232,16 +1304,14 @@ class GameCard(AnimatedCard):
         QDesktopServices.openUrl(url)
 
     def update_favorite_icon(self):
-        # Check if the card has been destroyed before updating
-        if not hasattr(self, 'coverLabel') or self.coverLabel is None:
-            return
-
         try:
-            icon_name = "star_fav_full" if self.is_favorite else "star_fav"
-            icon = self.theme_manager.get_icon(icon_name, self.current_theme_name, as_path=True)
-            self.favoriteLabel.setText("")
-            self.favoriteLabel.setIcon(icon)
-            self.favoriteLabel.setStyleSheet(self.theme.FAVORITE_LABEL_STYLE)
+            if self._ui_built:
+                icon_name = "star_fav_full" if self.is_favorite else "star_fav"
+                icon = self.theme_manager.get_icon(icon_name, self.current_theme_name, as_path=True)
+                self.favoriteLabel.setText("")
+                self.favoriteLabel.setIcon(icon)
+                if self.favoriteLabel.styleSheet() != self.theme.FAVORITE_LABEL_STYLE:
+                    self.favoriteLabel.setStyleSheet(self.theme.FAVORITE_LABEL_STYLE)
         except RuntimeError:
             # Handle the case where the Qt object was deleted
             return
@@ -1279,10 +1349,30 @@ class GameCard(AnimatedCard):
 
     def hideEvent(self, event: QHideEvent) -> None:
         self.set_animated_cover_paused(True)
+        if self._ui_built:
+            self.shadow.setEnabled(False)
         super().hideEvent(event)
 
     def showEvent(self, event: QShowEvent) -> None:
+        if not self._ui_built:
+            parent = self.parentWidget()
+            layout = parent.layout() if parent is not None else None
+            if self.visibleRegion().isEmpty():
+                super().showEvent(event)
+                return
+            # New cards share the origin until the incremental layout reflows.
+            if not self.horizontal_layout and parent is not None and layout is not None and not layout.isEnabled():
+                viewport = parent.visibleRegion().boundingRect()
+                columns = 1 if self.vertical_layout else max(1, viewport.width() // max(1, self.width()))
+                rows = viewport.height() // max(1, self.height()) + 1
+                if layout.count() >= columns * rows:
+                    super().showEvent(event)
+                    return
+            self.set_cover_in_view(True)
+        self.shadow.setEnabled(True)
         self.set_animated_cover_paused(False)
+        if self.base_pixmap is not None and self.coverLabel.pixmap().isNull():
+            self.update_cover_pixmap()
         super().showEvent(event)
 
     def click(self) -> None:
@@ -1333,7 +1423,7 @@ class GameCard(AnimatedCard):
 
     def cleanup(self):
         """Clean up animations to prevent memory leaks when the card is destroyed."""
-        if hasattr(self, 'coverLabel') and self.coverLabel is not None:
+        if self.__dict__.get('coverLabel') is not None:
             cleanup_animated_cover(self.coverLabel)
         if hasattr(self, 'animations') and self.animations:
             try:

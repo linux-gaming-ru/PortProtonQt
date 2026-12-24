@@ -9,15 +9,53 @@ import zipfile
 import pytest
 
 from PySide6.QtCore import QEvent, QMimeData, QPointF, Qt, QUrl
-from PySide6.QtGui import QEnterEvent, QMouseEvent
-from PySide6.QtWidgets import QApplication, QLabel, QProgressDialog, QWidget
+from PySide6.QtGui import QEnterEvent, QMouseEvent, QPixmap
+from PySide6.QtWidgets import QApplication, QLabel, QProgressDialog, QStackedWidget, QWidget
 from types import MethodType
+from unittest.mock import MagicMock
 
 from portprotonqt.tabs import theme_store
 from portprotonqt.tabs.theme_store import ThemeStoreCard, ThemeStoreMixin
 from portprotonqt.tabs import theme_store_workers
 from portprotonqt.tabs.library_tab import MainWindowLibraryTabMixin
+from portprotonqt.tabs.theme_tab import MainWindowThemeTabMixin
 from portprotonqt.tabs.workers import MainWindowWorkersMixin
+from portprotonqt.theme_manager import load_theme
+
+
+def test_theme_preview_images_only_load_while_tab_selected(
+    tmp_config_dir: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    host: Any = MainWindowThemeTabMixin()
+    host.theme = load_theme("standart")
+    host.theme_manager = SimpleNamespace(get_available_themes=lambda: ["standart"], get_icon=MagicMock(return_value=""))
+    host.stackedWidget = QStackedWidget()
+    host.stackedWidget.addWidget(QWidget())
+    host._create_theme_store_page = QWidget
+    host._get_selected_custom_themes = lambda: []
+    host._setup_theme_file_watcher = MagicMock()
+    preview = QPixmap(32, 24)
+    preview.fill(Qt.GlobalColor.blue)
+    loader = MagicMock(return_value=[(preview, "")])
+    monkeypatch.setattr("portprotonqt.tabs.theme_tab.load_theme_screenshots", loader)
+
+    host.createThemeTab()
+    loader.assert_not_called()
+
+    host.stackedWidget.setCurrentIndex(host.theme_tab_index)
+    loader.assert_called_once()
+    assert host.screenshotsCarousel.images == [(preview, "")]
+
+    host.stackedWidget.setCurrentIndex(0)
+    assert host.screenshotsCarousel.images == []
+    loader.assert_called_once()
+
+    host.stackedWidget.setCurrentIndex(host.theme_tab_index)
+    assert loader.call_count == 2
+    assert host.screenshotsCarousel.images == [(preview, "")]
+    host.stackedWidget.close()
+    app.processEvents()
 
 
 @pytest.mark.parametrize("outcome", ["installed", "failed", "wine_archives"])

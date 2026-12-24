@@ -124,6 +124,29 @@ def test_native_card_uses_linux_source_corner(
     assert Path(card.nativeLabel._icon).name == "badge_native.svg"
     assert Path(card.nativeLabel._icon).is_file()
     assert not card.portproton_visible
+    assert card.protondbLabel is None
+    assert card.ppdbLabel is None
+    assert card.anticheatLabel is None
+    card.deleteLater()
+
+
+def test_card_keeps_available_badge_without_empty_widgets(
+    library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager, _ = library_scene
+    monkeypatch.setattr("portprotonqt.config.ui_config.get_economy_mode", lambda: False)
+    card = manager._create_game_card((
+        "Steam", "", "", "123", "", "", "", "", "gold", "", 0, 0, "steam",
+    ))
+    badge = card.protondbLabel
+    assert badge is not None
+    assert card.ppdbLabel is None
+    assert card.anticheatLabel is None
+    card.update_badge_view_mode("hidden")
+    assert badge.isHidden()
+    card.update_badge_view_mode("detailed")
+    assert not badge.isHidden()
     card.deleteLater()
 
 
@@ -209,6 +232,27 @@ def test_library_clear_releases_full_library_tile(
         assert manager.fullLibraryTile is not tile
 
 
+def test_full_library_tile_releases_pixmaps_after_layout_exit(
+    library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
+) -> None:
+    manager, _ = library_scene
+    manager.layout_mode = "horizontal_top"
+    manager.filtered_games = [()] * (manager.theme.horizontalTopGameLimit + 1)
+    manager._sync_full_library_tile()
+    tile = manager.fullLibraryTile
+    assert tile is not None
+    cover = QPixmap(90, 90)
+    cover.fill(Qt.GlobalColor.red)
+    manager._set_full_library_tile_cover(tile, 0, cover)
+    assert manager._full_library_tile_pixmaps
+
+    manager.layout_mode = "grid"
+    manager._sync_full_library_tile()
+
+    assert manager.fullLibraryTile is None
+    assert not manager._full_library_tile_pixmaps
+
+
 def test_cached_library_stays_visible_when_order_changes(
     library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
 ) -> None:
@@ -261,10 +305,35 @@ def test_horizontal_loading_keeps_card_geometry_stable(
     assert manager.gamesScrollArea.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
 
 
+def test_incremental_grid_defers_offscreen_widgets_until_scroll(
+    library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
+) -> None:
+    manager, callbacks = library_scene
+    games = [(f"Game {i}", "", "", "", "", str(i), "", "", "", "", 0, 0, "steam") for i in range(40)]
+    keys = [(game[0], game[5]) for game in games]
+    manager._start_incremental_add(keys, dict(zip(keys, games, strict=True)), "")
+    assert manager._incremental_add_timer is not None
+    while manager._incremental_add_queue:
+        manager._incremental_add_timer.stop()
+        manager._process_incremental_add_batch()
+    QApplication.processEvents()
+    last = manager.game_card_cache[keys[-1]]
+    assert manager.game_card_cache[keys[0]].layout() is not None
+    assert last.layout() is None
+    assert 0 < len(callbacks) < len(games)
+    assert manager.gamesScrollArea is not None
+    bar = manager.gamesScrollArea.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    QApplication.processEvents()
+    manager.load_visible_images()
+    assert last.layout() is not None
+    assert last.coverLabel.isVisible()
+
+
 def test_incremental_add_limits_initial_card_creation_to_one_per_batch(
     library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
 ) -> None:
-    manager, _ = library_scene
+    manager, callbacks = library_scene
     manager._incremental_batch_size = 1
     games = [(f"Game {index}", "", "", "", "", str(index), "", "", "", "", 0, 0, "steam")
              for index in range(4)]
@@ -274,8 +343,12 @@ def test_incremental_add_limits_initial_card_creation_to_one_per_batch(
 
     assert len(manager.game_card_cache) == 1
     assert len(manager._incremental_add_queue) == 3
+    assert len(callbacks) == 1
     assert manager._incremental_add_timer is not None
     manager._incremental_add_timer.stop()
+    manager._process_incremental_add_batch()
+    assert len(manager._incremental_add_queue) == 2
+    assert len(callbacks) == 2
 
 
 @pytest.mark.parametrize("layout_mode", ["horizontal", "horizontal_top"])
@@ -484,6 +557,24 @@ def test_initial_favorite_icon_does_not_restart_library_loading(
     card.toggle_favorite()
     QApplication.processEvents()
     update_grid.assert_called_once()
+
+
+def test_favorite_icon_reuses_unchanged_style(
+    library_scene: tuple[GameLibraryManager, list[Callable[[QPixmap], None]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager, _ = library_scene
+    card = manager._create_game_card(("Game", "", "", "", "", "steam://1", "", "", "", "", 0, 0, "steam"))
+    card.set_cover_in_view(True)
+    set_style = MagicMock(wraps=card.favoriteLabel.setStyleSheet)
+    monkeypatch.setattr(card.favoriteLabel, "setStyleSheet", set_style)
+    card.is_favorite = not card.is_favorite
+    card.update_favorite_icon()
+    set_style.assert_not_called()
+    card.favoriteLabel.setStyleSheet("")
+    set_style.reset_mock()
+    card.update_favorite_icon()
+    set_style.assert_called_once_with(card.theme.FAVORITE_LABEL_STYLE)
 
 
 def test_vertical_library_headers_align_with_values(
