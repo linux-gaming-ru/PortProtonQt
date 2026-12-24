@@ -5,6 +5,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 from pytest import MonkeyPatch, mark
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtWidgets import QWidget
 
 import portprotonqt.detail_pages.utils as detail_utils
@@ -500,6 +501,11 @@ class TestDetailBackgroundAnimations:
         for leaf_type in ("generic", "sakura", "oak", "maple", "birch"):
             assert manager._leaf_path(leaf_type, 10).elementCount() > 0
 
+    def test_bat_shape_has_wide_wings(self) -> None:
+        bounds = DetailBackgroundAnimations._bat_path().boundingRect()
+        assert bounds.width() > bounds.height()
+        assert bounds.left() == -bounds.right()
+
     def test_supports_all_omikuji_backgrounds_in_static_mode(self):
         manager = DetailBackgroundAnimations()
         page = MagicMock()
@@ -512,6 +518,59 @@ class TestDetailBackgroundAnimations:
             assert manager.setup(page, _make_palette(["#111"]), theme)
             assert manager._states[page]["effect"] == effect
             assert manager._states[page]["timer"] is None
+
+    @mark.parametrize("effect", ["snow", "bat"])
+    @mark.parametrize("prefix", ["", "static_", "click_"])
+    def test_particle_modes(self, effect: str, prefix: str, monkeypatch: MonkeyPatch) -> None:
+        timer = MagicMock()
+        monkeypatch.setattr(
+            "portprotonqt.animations.detail_background.QTimer",
+            MagicMock(return_value=timer),
+        )
+        manager = DetailBackgroundAnimations()
+        page = MagicMock()
+        original_press = page.mousePressEvent
+        theme = SimpleNamespace(
+            DETAIL_PAGE_BG_MODE=prefix + effect,
+            DETAIL_PAGE_BACKGROUNDS={
+                "animation_interval_ms": 40,
+                "animation_speed": 0.01,
+                effect: {
+                    "count": 1, "color": "#ff8010", "radius_min": 8, "radius_range": 2,
+                    "drift": 0.02, "fall_speed": 0.05, "opacity": 0.8,
+                    "click": {
+                        "hit_padding": 4, "color": "#ffcc33", "duration_seconds": 1,
+                        "spread": 20, "spark_radius": 3, "spark_count": 6,
+                    },
+                },
+            },
+        )
+
+        assert manager.setup(page, [], theme)
+        state = manager._states[page]
+        assert state["effect"] == effect
+        assert len(state["particles"]) == 1
+        assert state["timer"] is (None if prefix == "static_" else timer)
+        assert (page.mousePressEvent is not original_press) == (prefix == "click_")
+        if prefix == "click_":
+            painter = MagicMock()
+            rect = QRectF(0, 0, 200, 100)
+            manager._paint_particles(painter, rect, state)
+            center = state["hits"][0][2]
+            event = MagicMock(button=lambda: Qt.MouseButton.LeftButton)
+            event.position.return_value = center + QPointF(100, 0)
+            page.mousePressEvent(event)
+            original_press.assert_called_once_with(event)
+            event.accept.assert_not_called()
+            event.position.return_value = center
+            page.mousePressEvent(event)
+            event.accept.assert_called_once()
+            painter.reset_mock()
+            manager._paint_particles(painter, rect, state)
+            painter.drawPath.assert_not_called()
+            assert painter.drawEllipse.call_count == 6
+        manager.remove(page)
+        assert page.mousePressEvent is original_press
 
     def test_animated_mode_starts_timer(self, monkeypatch):
         timer = MagicMock()
