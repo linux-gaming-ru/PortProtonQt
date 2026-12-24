@@ -1255,20 +1255,38 @@ def test_nested_input_surfaces_restore_base_state() -> None:
     assert not manager._route_surface_button(2, 1)
 
 
-def test_gamepad_polling_uses_qt_event_loop() -> None:
+def test_gamepad_polling_uses_qt_event_loop_and_adapts_to_hotplug(monkeypatch: MonkeyPatch) -> None:
     app = QApplication.instance() or QApplication([])
-    checks: list[bool] = []
     manager: Any = InputManager.__new__(InputManager)
     QObject.__init__(manager)
-    manager.check_gamepad = lambda: checks.append(True)
-    manager.gamepad_hotplug.connect(lambda _action: None)
+    manager.running = True
+    manager.gamepad = None
+    manager.find_gamepad = MagicMock(return_value=None)
+    manager.detect_gamepad_axes = MagicMock()
+    manager._reset_input_state = MagicMock()
+    manager._refresh_gamepad_ui = MagicMock()
+    manager._get_effective_gamepad_type = MagicMock()
+    monkeypatch.setattr(input_runtime, "SoundManager", MagicMock())
+    monkeypatch.setattr(input_runtime.display_config, "get_auto_fullscreen_gamepad", lambda: False)
 
     manager.init_gamepad()
 
-    assert checks == [True]
+    manager.find_gamepad.assert_called_once_with()
     assert manager.gamepad_poll_timer.isActive()
-    assert manager.gamepad_poll_timer.interval() == 10
+    assert manager.gamepad_poll_timer.interval() == input_runtime.GAMEPAD_HOTPLUG_INTERVAL_MS
     assert manager.gamepad_poll_timer.thread() is manager.thread()
+
+    device = SimpleNamespace(path="test", name="test", close=MagicMock(), update=MagicMock(), connected=lambda: False)
+    manager.find_gamepad.return_value = device
+    manager._poll_gamepad()
+    assert manager.gamepad is device
+    assert manager.gamepad_poll_timer.interval() == input_runtime.GAMEPAD_POLL_INTERVAL_MS
+
+    manager.find_gamepad.return_value = None
+    manager._poll_gamepad()
+    device.close.assert_called_once_with()
+    assert manager.gamepad is None
+    assert manager.gamepad_poll_timer.interval() == input_runtime.GAMEPAD_HOTPLUG_INTERVAL_MS
     manager.gamepad_poll_timer.stop()
     assert app is not None
 

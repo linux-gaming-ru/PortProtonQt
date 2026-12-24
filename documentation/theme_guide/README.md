@@ -373,7 +373,20 @@ DETAIL_PAGE_BG_MODE = "gradient"
 - `veins`: animated connected vein pattern.
 - `diagnostics`: animated grid, signal trace, scanner, and compatibility status.
 
-Prefix an animated background mode with `static_` to render one frame without
+For snow, choose `snow` (falling flakes), `static_snow` (still flakes without
+an animation timer), or `click_snow` (falling flakes that burst when clicked).
+All three share `DETAIL_PAGE_BACKGROUNDS["snow"]`. To enable bursts in
+`click_snow`, add a `click` dictionary under `snow` with `color`, `hit_padding`,
+`duration_seconds`, `spread`, `spark_radius`, and `spark_count`.
+
+For Halloween bat silhouettes, use `bat` (animated), `static_bat` (still), or
+`click_bat` (click a bat to turn it into a burst of sparks). Set
+`DETAIL_PAGE_BACKGROUNDS["bat"]` with `count`, `color`, `radius_min`,
+`radius_range`, `drift`, `fall_speed`, and `opacity`. For `click_bat`, add
+`click` inside `bat` with the same fields as `snow.click` (for example, use
+`color: "#ff9f43"` for orange sparks).
+
+For the other animated backgrounds, use the `static_` prefix to render one frame without
 starting its animation timer. For example:
 
 ```python

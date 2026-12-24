@@ -21,6 +21,7 @@ from portprotonqt.config import ui_config
 from portprotonqt.context_menu_manager import CustomLineEdit
 from portprotonqt.custom_widgets import AutoHideScrollArea, AutoSizeButton, FlowLayout
 from portprotonqt.game_card import GameCard
+from portprotonqt.image_utils import cleanup_widget_animated_covers
 from portprotonqt.detail_pages.utils import check_autoinstall_installed
 from portprotonqt.localization import _
 from portprotonqt.logger import get_logger
@@ -215,6 +216,10 @@ class MainWindowAutoInstallTabMixin(_MainWindowTypingBase):
                 if child:
                     widget = child.widget()
                     if widget:
+                        if isinstance(widget, GameCard):
+                            widget.cleanup()
+                        else:
+                            cleanup_widget_animated_covers(widget)
                         widget.deleteLater()
 
             self.autoInstallGameCards.clear()
@@ -290,9 +295,9 @@ class MainWindowAutoInstallTabMixin(_MainWindowTypingBase):
                     card.steamLabel.setVisible(False)
                 if card.portprotonLabel is not None:
                     card.portprotonLabel.setVisible(False)
-                if hasattr(card, 'protondbLabel'):
+                if card.protondbLabel is not None:
                     card.protondbLabel.setVisible(False)
-                if hasattr(card, 'anticheatLabel'):
+                if card.anticheatLabel is not None:
                     card.anticheatLabel.setVisible(False)
                 if hasattr(card, 'favoriteLabel'):
                     card.favoriteLabel.setVisible(False)
@@ -354,8 +359,13 @@ class MainWindowAutoInstallTabMixin(_MainWindowTypingBase):
         if old_layout is not None:
             while old_layout.count():
                 item = old_layout.takeAt(0)
-                if item and item.widget():
-                    item.widget().deleteLater()
+                widget = item.widget() if item else None
+                if widget:
+                    if isinstance(widget, GameCard):
+                        widget.cleanup()
+                    else:
+                        cleanup_widget_animated_covers(widget)
+                    widget.deleteLater()
             QWidget().setLayout(old_layout)
         self.autoInstallContainer.setProperty(
             "library_layout_mode", "vertical" if mode == "list" else mode

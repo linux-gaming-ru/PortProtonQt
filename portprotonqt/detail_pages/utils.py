@@ -2,6 +2,7 @@
 
 import os
 import re
+import weakref
 from weakref import WeakKeyDictionary
 from collections.abc import Callable
 from PySide6.QtWidgets import QWidget, QApplication, QLabel, QGraphicsBlurEffect, QGraphicsOpacityEffect, QGraphicsPixmapItem, QGraphicsScene
@@ -46,10 +47,16 @@ def setup_image_loading(
 ) -> None:
     """Setup async image loading with palette-based stylesheet."""
     relay = _PixmapReadyRelay(detail_page)
-    relay.pixmap_ready.connect(
-        lambda pixmap: _on_pixmap_ready(pixmap, detail_page, image_label, main_window),
-        Qt.ConnectionType.QueuedConnection,
-    )
+    page_ref = weakref.ref(detail_page)
+    label_ref = weakref.ref(image_label)
+
+    def deliver_pixmap(pixmap: QPixmap) -> None:
+        page = page_ref()
+        label = label_ref()
+        if page is not None and label is not None:
+            _on_pixmap_ready(pixmap, page, label, main_window)
+
+    relay.pixmap_ready.connect(deliver_pixmap, Qt.ConnectionType.QueuedConnection)
     _pixmap_relays[detail_page] = relay
 
     fallback_exe = detail_page.property("fallbackExe") or ""
@@ -133,7 +140,14 @@ def _reveal_cover(image_label: QLabel, theme) -> None:
     animation.setStartValue(effect.opacity())
     animation.setEndValue(1.0)
     animation.finished.connect(effect.deleteLater)
-    animation.finished.connect(lambda: _cover_reveal_animations.pop(image_label, None))
+    label_ref = weakref.ref(image_label)
+
+    def clear_reveal_animation() -> None:
+        label = label_ref()
+        if label is not None:
+            _cover_reveal_animations.pop(label, None)
+
+    animation.finished.connect(clear_reveal_animation)
     _cover_reveal_animations[image_label] = animation
     animation.start()
 
@@ -166,6 +180,24 @@ def remove_cover_background(widget: QWidget) -> None:
     widget.setAutoFillBackground(False)
     if isinstance(widget, QLabel):
         widget.clear()
+
+
+def cleanup_detail_page(widget: QWidget) -> None:
+    """Release per-page image callbacks and background state."""
+    relay = _pixmap_relays.pop(widget, None)
+    if relay is not None:
+        try:
+            relay.pixmap_ready.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        relay.deleteLater()
+    for label in widget.findChildren(QLabel):
+        animation = _cover_reveal_animations.pop(label, None)
+        if animation is not None:
+            animation.stop()
+            animation.deleteLater()
+    _remove_wave_background(widget)
+    _detail_backgrounds.remove(widget)
 
 
 def _on_palette_ready(

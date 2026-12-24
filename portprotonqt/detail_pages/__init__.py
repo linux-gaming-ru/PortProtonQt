@@ -37,6 +37,7 @@ from portprotonqt.detail_pages.widgets import (
 )
 from portprotonqt.detail_pages.utils import (
     setup_image_loading,
+    cleanup_detail_page,
     validate_detail_page,
     set_opacity_safe,
     create_focus_helper,
@@ -464,6 +465,17 @@ class DetailPageManager:
         for value_refs in value_groups:
             self._set_gog_size_values(value_refs, sizes)
         process.deleteLater()
+
+    def stop_store_size_requests(self) -> None:
+        """Stop store metadata processes before their parent window is destroyed."""
+        requests = (*self._egs_size_requests.values(), *self._gog_size_requests.values())
+        self._egs_size_requests.clear()
+        self._gog_size_requests.clear()
+        for process, _value_groups in requests:
+            if process.state() != QProcess.ProcessState.NotRunning:
+                process.kill()
+                process.waitForFinished(-1)
+            process.deleteLater()
 
     @staticmethod
     def _set_gog_size_values(
@@ -1367,6 +1379,8 @@ class DetailPageManager:
     def _remove_current_detail_page(self) -> None:
         page = self.main_window.currentDetailPage
         if page and self._page_in_stacked(page):
+            cleanup_widget_animated_covers(page)
+            cleanup_detail_page(page)
             self.main_window.detach_install_button(page)
             self.main_window.stackedWidget.removeWidget(page)
             page.deleteLater()
@@ -1599,6 +1613,7 @@ class DetailPageManager:
         try:
             self._cleanup_animations(page)
             cleanup_widget_animated_covers(page)
+            cleanup_detail_page(page)
 
             if not self._page_in_stacked(page):
                 logger.debug("Page not found in stacked widget")

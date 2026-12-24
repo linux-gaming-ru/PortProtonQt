@@ -588,6 +588,7 @@ def test_game_card_uses_exe_fallback_without_valid_cover(
     card: Any = SimpleNamespace(
         appid="game",
         list_layout=False,
+        _viewport_covers=False,
         base_card_width=100,
         coverReady=SimpleNamespace(emit=lambda _pixmap: None),
         _set_animated_cover=lambda *_args: False,

@@ -164,10 +164,22 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
         self.themeContentStack.addWidget(self.themeStorePage)
         mainLayout.addWidget(self.themeContentStack, stretch=1)
 
+        def updateThemeScreenshots(*_args: object) -> None:
+            screenshots = []
+            if (self.stackedWidget.currentWidget() is self.themeTabWidget
+                    and self.themesCombo.currentData() != THEME_STORE_ITEM):
+                theme_name = ui_config.resolve_theme(
+                    self.themesCombo.currentText(), self.themeVariantCombo.currentData() or "light",
+                )
+                screenshots = load_theme_screenshots(theme_name)
+            self.screenshotsCarousel.update_images(screenshots)
+            self.screenshotsCarousel.setVisible(bool(screenshots))
+
         # Preview update function
         def updateThemePreview(*_args: object) -> None:
             if self.themesCombo.currentData() == THEME_STORE_ITEM:
                 self._show_theme_store()
+                updateThemeScreenshots()
                 return
             self.themeContentStack.setCurrentWidget(self.themeInstalledPage)
             updateThemeVariantVisibility()
@@ -190,15 +202,7 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
             self.themeMetainfoLabel.setText(preview_text)
             self.themeMetainfoLabel.setStyleSheet(self.theme.CONTENT_STYLE)
 
-            screenshots = load_theme_screenshots(theme_name)
-            if screenshots:
-                self.screenshotsCarousel.update_images([
-                    (pixmap, caption)
-                    for pixmap, caption in screenshots
-                ])
-                self.screenshotsCarousel.show()
-            else:
-                self.screenshotsCarousel.hide()
+            updateThemeScreenshots()
 
         updateThemePreview()
         self.themesCombo.currentTextChanged.connect(updateThemePreview)
@@ -221,6 +225,8 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
 
         # Add widget to stackedWidget
         self.theme_tab_index = self.stackedWidget.addWidget(self.themeTabWidget)
+        self.stackedWidget.currentChanged.connect(updateThemeScreenshots)
+        updateThemeScreenshots()
         self._setup_theme_file_watcher()
 
     def _setup_theme_file_watcher(self) -> None:

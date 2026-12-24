@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QWidget
 class DetailBackgroundAnimations:
     """Manage animated and static omikuji detail backgrounds."""
 
-    effects = frozenset({"aurora", "diagnostics", "leaf", "metaballs", "snow", "veins"})
+    effects = frozenset({"aurora", "bat", "diagnostics", "leaf", "metaballs", "snow", "veins"})
 
     def __init__(self) -> None:
         self._states: WeakKeyDictionary[QWidget, dict] = WeakKeyDictionary()
@@ -30,7 +30,8 @@ class DetailBackgroundAnimations:
     def setup(self, page: QWidget, palette: list, theme) -> bool:
         """Setup an omikuji background and report whether its mode matched."""
         mode = getattr(theme, "DETAIL_PAGE_BG_MODE", "gradient")
-        effect = mode.removeprefix("static_")
+        clickable = mode in {"click_snow", "click_bat"}
+        effect = mode.removeprefix("click_") if clickable else mode.removeprefix("static_")
         if effect not in self.effects:
             self.remove(page)
             return False
@@ -53,10 +54,12 @@ class DetailBackgroundAnimations:
             "original_paint": page.paintEvent,
             "timer": None,
         }
-        if effect == "snow":
+        if effect in {"bat", "snow"}:
             random = Random(0)
-            state["flakes"] = [
-                (random.random(), random.random(), random.random(), self._snowflake_path(random))
+            bat = self._bat_path() if effect == "bat" else None
+            state["particles"] = [
+                (random.random(), random.random(), random.random(),
+                 bat if bat is not None else self._snowflake_path(random))
                 for _ in range(config[effect].get("count", 0))
             ]
         self._states[page] = state
@@ -67,8 +70,8 @@ class DetailBackgroundAnimations:
 
         page.paintEvent = paint_event
         if animated:
-            if effect == "snow" and config[effect].get("easter_egg"):
-                self._enable_snow_clicks(page, state)
+            if clickable and config[effect].get("click"):
+                self._enable_clicks(page, state)
             self._start_timer(page, state)
         return True
 
@@ -85,21 +88,21 @@ class DetailBackgroundAnimations:
         if "original_press" in state:
             page.mousePressEvent = state["original_press"]
 
-    def _enable_snow_clicks(self, page: QWidget, state: dict) -> None:
+    def _enable_clicks(self, page: QWidget, state: dict) -> None:
         state["original_press"] = page.mousePressEvent
-        state["snow_hits"] = []
-        broken = state["broken_flakes"] = {}
-        padding = state["config"]["snow"]["easter_egg"]["hit_padding"]
+        hits = state["hits"] = []
+        broken = state["broken_particles"] = {}
+        padding = state["config"][state["effect"]]["click"]["hit_padding"]
 
         def mouse_press(event: QMouseEvent) -> None:
             if event.button() == Qt.MouseButton.LeftButton:
-                for index, cycle, center, radius in reversed(state["snow_hits"]):
+                for index, cycle, center, radius in reversed(hits):
                     if index in broken:
                         continue
                     offset = event.position() - center
                     if QPointF.dotProduct(offset, offset) <= (radius + padding) ** 2:
                         broken[index] = cycle
-                        state["snow_burst"] = (center, monotonic())
+                        state["burst"] = (center, monotonic())
                         page.update()
                         event.accept()
                         return
@@ -134,25 +137,30 @@ class DetailBackgroundAnimations:
             "diagnostics": self._paint_diagnostics,
             "metaballs": self._paint_metaballs,
             "leaf": self._paint_leaf,
-            "snow": self._paint_snow,
+            "bat": self._paint_particles,
+            "snow": self._paint_particles,
             "veins": self._paint_veins,
         }
         painters[state["effect"]](painter, rect, state)
         painter.end()
 
-    def _paint_snow(self, painter: QPainter, rect: QRectF, state: dict) -> None:
-        config = state["config"]["snow"]
+    def _paint_particles(self, painter: QPainter, rect: QRectF, state: dict) -> None:
+        filled = state["effect"] == "bat"
+        config = state["config"][state["effect"]]
         color = QColor(config["color"])
         pen = QPen(color)
         pen.setWidthF(config.get("line_width", pen.widthF()))
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
+        if filled:
+            painter.setPen(Qt.PenStyle.NoPen)
+        else:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
         phase = state["phase"]
-        hits = state.get("snow_hits")
-        broken = state.get("broken_flakes")
+        hits = state.get("hits")
+        broken = state.get("broken_particles")
         if hits is not None:
             hits.clear()
-        for index, (x, y, depth, shape) in enumerate(state["flakes"]):
+        for index, (x, y, depth, shape) in enumerate(state["particles"]):
             radius = config["radius_min"] + depth * config["radius_range"]
             drift = config["drift"] * math.sin(math.tau * (y + phase))
             fall = y + phase * (1 + depth) * config["fall_speed"]
@@ -166,15 +174,33 @@ class DetailBackgroundAnimations:
                 (fall - cycle) * (rect.height() + 2 * radius) - radius,
             )
             color.setAlphaF(config["opacity"] * (1 + depth) / 2)
-            pen.setColor(color)
-            painter.setPen(pen)
+            if filled:
+                painter.setBrush(color)
+            else:
+                pen.setColor(color)
+                painter.setPen(pen)
             transform = QTransform.fromTranslate(position.x(), position.y())
             transform.scale(radius, radius)
             painter.drawPath(transform.map(shape))
             if hits is not None:
                 hits.append((index, cycle, position, radius))
-        if "snow_burst" in state:
-            self._paint_snow_burst(painter, state)
+        if "burst" in state:
+            self._paint_burst(painter, state)
+
+    @staticmethod
+    def _bat_path() -> QPainterPath:
+        path = QPainterPath(QPointF(0, -0.24))
+        for x, y in (
+            (0.14, -0.46), (0.20, -0.14), (0.52, -0.31),
+            (1, -0.48), (0.84, -0.06), (0.78, 0.25), (0.61, 0.10),
+            (0.46, 0.14), (0.34, 0.34), (0.18, 0.23), (0, 0.45),
+            (-0.18, 0.23), (-0.34, 0.34), (-0.46, 0.14), (-0.61, 0.10),
+            (-0.78, 0.25), (-0.84, -0.06), (-1, -0.48), (-0.52, -0.31),
+            (-0.20, -0.14), (-0.14, -0.46),
+        ):
+            path.lineTo(x, y)
+        path.closeSubpath()
+        return path
 
     @staticmethod
     def _snowflake_path(random: Random) -> QPainterPath:
@@ -198,12 +224,12 @@ class DetailBackgroundAnimations:
                 path.lineTo(tip + side)
         return path
 
-    def _paint_snow_burst(self, painter: QPainter, state: dict) -> None:
-        config = state["config"]["snow"]["easter_egg"]
-        center, started = state["snow_burst"]
+    def _paint_burst(self, painter: QPainter, state: dict) -> None:
+        config = state["config"][state["effect"]]["click"]
+        center, started = state["burst"]
         progress = (monotonic() - started) / config["duration_seconds"]
         if progress >= 1:
-            del state["snow_burst"]
+            del state["burst"]
             return
         color = QColor(config["color"])
         color.setAlphaF(1 - progress)
