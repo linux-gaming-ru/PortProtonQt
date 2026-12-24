@@ -8,6 +8,49 @@ from pytest import mark, skip
 
 
 @mark.parametrize("case", [
+    (b"apple,arm-platform", True, "", True),
+    (b"apple,arm-platform-extra", True, "", False),
+    (None, True, "", False),
+    (b"apple,arm-platform", False, "", False),
+    (b"apple,arm-platform", True, "1", False),
+])
+def test_start_script_muvm(tmp_path: Path, case: tuple[bytes | None, bool, str, bool]) -> None:
+    compatible, has_muvm, marker, wrapped = case
+    device_tree = tmp_path / "compatible"
+    if compatible is not None:
+        device_tree.write_bytes(b"apple,test\0" + compatible + b"\0")
+    script = tmp_path / "start.sh"
+    source = Path("build-aux/share/portproton/scripts/start.sh").read_text()
+    bootstrap = source.split('\nPORT_CONF_PATH=', 1)[0]
+    script.write_text(
+        bootstrap.replace('/proc/device-tree/compatible', f'"{device_tree}"')
+        + '\nprintf "%s\\n" "$@"\nexit 23\n'
+    )
+    for command in ("bash", "realpath", "dirname", "grep"):
+        executable = shutil.which(command)
+        assert executable is not None
+        (tmp_path / command).symlink_to(executable)
+    fake_id = tmp_path / "id"
+    fake_id.write_text('#!/bin/bash\necho 1000\n')
+    fake_id.chmod(0o755)
+    if has_muvm:
+        muvm = tmp_path / "muvm"
+        muvm.write_text(
+            '#!/bin/bash\n[[ "$1 $2 $3 $4" == "-i -e PW_MUVM=1 --" ]] || exit 1\n'
+            'echo muvm\nexport "$3"\nshift 4\nexec "$@"\n'
+        )
+        muvm.chmod(0o755)
+    args = ["gui", str(tmp_path / "Game with spaces.exe"), "--flag=two words"]
+    result = subprocess.run(
+        [str(tmp_path / "bash"), str(script), *args],
+        env={"PATH": str(tmp_path), "PW_MUVM": marker},
+        capture_output=True, text=True, timeout=5,
+    )
+    assert result.returncode == 23, result.stderr
+    assert result.stdout.splitlines() == (["muvm"] if wrapped else []) + args
+
+
+@mark.parametrize("case", [
     ("0", "0", "", ""),
     ("1", "1", "", ""),
     ("1", "0", "", 'export MANGOHUD_CONFIG="cpu_stats,font_size=24"\n'),
@@ -956,9 +999,12 @@ def test_reshade_font_link_stays_inside_prefix(tmp_path: Path, steam_play: bool)
     ("EXTREME_GN", "", "000011"),
     ("DENUVO", "", "000011"),
 ])
-def test_fex_preset_environment(tmp_path: Path, preset: str, default: str, options: str) -> None:
+@mark.parametrize("library", ["libwow64fex.so", "libarm64ecfex.so"])
+def test_fex_preset_environment(
+    tmp_path: Path, preset: str, default: str, options: str, library: str,
+) -> None:
     helper = Path("build-aux/share/portproton/scripts/functions_helper").resolve()
-    fex = tmp_path / "lib/wine/aarch64-unix/libwow64fex.so"
+    fex = tmp_path / "lib/wine/aarch64-unix" / library
     fex.parent.mkdir(parents=True)
     fex.touch()
     config = tmp_path / "share/fex-emu/Config.json"

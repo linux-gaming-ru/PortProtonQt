@@ -1242,7 +1242,8 @@ init_wine_ver () {
     if  [[ -d "${WINEDIR}"/share/espeak-ng-data ]] ; then
         export ESPEAK_DATA_PATH="${WINEDIR}"/share/
     fi
-    if [[ -f "${WINEDIR}/lib/wine/aarch64-unix/libwow64fex.so" ]] ; then
+    if [[ -f "${WINEDIR}/lib/wine/aarch64-unix/libwow64fex.so" \
+       || -f "${WINEDIR}/lib/wine/aarch64-unix/libarm64ecfex.so" ]] ; then
         pw_apply_fex_preset
     fi
 

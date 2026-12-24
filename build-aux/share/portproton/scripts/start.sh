@@ -26,6 +26,12 @@ then
     exit 1
 fi
 
+if [[ "${PW_MUVM:-}" != 1 && -r /proc/device-tree/compatible ]] \
+&& grep -zFxq 'apple,arm-platform' /proc/device-tree/compatible \
+&& command -v muvm >/dev/null ; then
+    exec muvm -i -e PW_MUVM=1 -- bash "$PORT_SCRIPTS_PATH/start.sh" "$@"
+fi
+
 PORT_CONF_PATH="$(dirname "$PORT_SCRIPTS_PATH")/conf"
 
 if [[ -z "$PORT_DATA_PATH" ]] ; then
