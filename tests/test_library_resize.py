@@ -6,7 +6,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QAbstractAnimation, QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QScrollArea, QVBoxLayout, QWidget
 
@@ -262,6 +262,26 @@ def test_scrolling_keeps_nearby_covers_loaded(
     assert card.base_pixmap is None
     assert card.coverLabel.pixmap().isNull()
     area.close()
+
+
+def test_hover_gradient_stops_while_card_remains_hovered(
+    tmp_config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(GameCard, "_load_cover_image", MagicMock())
+    card = GameCard("Test", "", "", "", "", "", "", "", "", "", 0, 0,
+                    "steam", select_callback=lambda _: None, theme=load_theme("standart"))
+    card.animations.handle_enter_event()
+    animation = card.animations.gradient_anim
+    assert animation is not None
+    assert animation.state() == QAbstractAnimation.State.Running
+
+    animation.setCurrentTime(animation.duration())
+
+    assert card._hovered
+    assert animation.state() == QAbstractAnimation.State.Stopped
+    card.close()
+    app.processEvents()
 
 
 @pytest.mark.parametrize("viewport_covers", [False, True])
