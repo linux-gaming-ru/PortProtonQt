@@ -84,6 +84,7 @@ DLL_MAPPINGS = {
     "binkw64.dll": ("Bink", "Audio"),
     "openal32.dll": ("OpenAL", "Audio"),
     "steam_api64.dll": ("Steamworks", "Social/DRM"),
+    "rune64.dll": ("RUNE64.dll", "Social/DRM"),
     "galaxy64.dll": ("GOG Galaxy", "Social/DRM"),
     "eossdk-win64-shipping.dll": ("Epic Online Services", "Social/DRM"),
     "easyanticheat_x64.dll": ("Easy Anti-Cheat", "Protection"),
@@ -479,6 +480,11 @@ def _compatibility_suggestions(
         suggestions.append(
             f"Install {', '.join(missing_vcrun)} through Winetricks."
         )
+    if "RUNE64.dll" in findings.get("Social/DRM", []):
+        suggestions.append(
+            "RUNE64.dll detected. Try disabling lsteamclient "
+            "by adding lsteamclient=d to WINEDLLOVERRIDES."
+        )
     if "PhysX" in findings.get("Physics", []) and "physx" not in winetricks_log:
         suggestions.append("Install physx through Winetricks.")
     return list(dict.fromkeys(suggestions))
@@ -506,6 +512,10 @@ def analyze_launch(launch: CompatibilityLaunch, portproton_path: str) -> str:
     rules = _load_rules()
     signature_findings = _scan_file(launch.executable, rules, "Main executable")
     for neighbor in _neighbor_files(launch.executable):
+        if os.path.basename(neighbor).lower() == "rune64.dll":
+            name, category = DLL_MAPPINGS["rune64.dll"]
+            if name not in findings.setdefault(category, []):
+                findings[category].append(name)
         signature_findings.extend(_scan_file(neighbor, rules, f"Neighbor: {os.path.basename(neighbor)}"))
     has_installer = launch.executable.lower().endswith(".msi") or any(
         item["category"] == "Installer" for item in signature_findings
