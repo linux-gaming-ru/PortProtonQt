@@ -370,12 +370,13 @@ def _get_cover_url_suffix(cover: str) -> str:
 
 
 def _get_ppdb_autoinstall_image_name(cover: str) -> str:
-    match = re.search(r"/game_(\d+)_(icon|library)_", cover)
+    basename = os.path.basename(cover.split("?", 1)[0])
+    match = re.match(r"game_(\d+)_", basename)
     if not match:
         return ""
-    game_id, image_type = match.groups()
+    game_id = match[1]
     suffix = _get_cover_url_suffix(cover)
-    if image_type == "icon":
+    if basename.startswith("icon_", match.end()):
         return f"{game_id}_compat{suffix}"
     return f"{game_id}{suffix}"
 
