@@ -2198,6 +2198,7 @@ def test_game_lifetime_excludes_launcher_cleanup(monkeypatch: MonkeyPatch) -> No
     window: Any = MainWindow.__new__(MainWindow)
     window.game_start_exe = "/games/Game.exe"
     window.game_start_time = main_window_module.datetime.now()
+    window.game_process_search_started = 1.0
     window.game_processes = [SimpleNamespace(poll=lambda: None)]
     scan = MagicMock(side_effect=[{(123, 1.0): "/games/Game.exe"},
                                   {(124, 2.0): "/games/Engine.exe"}, {}, {}])
@@ -2215,7 +2216,7 @@ def test_game_lifetime_excludes_launcher_cleanup(monkeypatch: MonkeyPatch) -> No
 
     assert window._has_running_game_process()
     assert window._has_running_game_process()
-    scan.assert_called_once()
+    scan.assert_called_once_with("/games/Game.exe", 1.0)
     primary.status.return_value = main_window_module.psutil.STATUS_ZOMBIE
     assert window._has_running_game_process()
     assert window.game_observed_processes == {(124, 2.0): "/games/Engine.exe"}
@@ -2482,7 +2483,11 @@ def test_toggle_game_replaces_invalid_launch_output_bytes(
 ) -> None:
     exe_path = tmp_path / "Game.exe"
     exe_path.write_text("", encoding="utf-8")
-    process = object()
+    process = SimpleNamespace(pid=123)
+    process_started = 1.0
+    monkeypatch.setattr(main_window_module.psutil, "Process", lambda pid: SimpleNamespace(
+        create_time=lambda: process_started,
+    ))
     popen_kwargs: dict[str, object] = {}
     launch_events: list[str] = []
     launch_button_states: list[str] = []
@@ -2525,6 +2530,8 @@ def test_toggle_game_replaces_invalid_launch_output_bytes(
     window.toggleGame(str(exe_path), button)
 
     assert window.game_processes == [process]
+    assert window.game_process_search_started == process_started
+    assert window.game_start_time.timestamp() > process_started
     assert popen_kwargs["text"] is True
     assert popen_kwargs["errors"] == "replace"
     assert window.input_manager.suspended

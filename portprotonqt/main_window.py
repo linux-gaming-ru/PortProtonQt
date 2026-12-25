@@ -372,6 +372,7 @@ class MainWindow(
         self.game_processes = []
         self.target_exe = None
         self.game_start_time = None
+        self.game_process_search_started: float | None = None
         self.game_start_exe = None
         self.game_launch_monotonic = None
         self.game_stopped_by_user = False
@@ -2482,6 +2483,7 @@ class MainWindow(
         self.wine_download_status = _("Downloading Wine…")
         self.game_launch_started = False
         self.game_observed_processes = {}
+        self.game_process_search_started = None
         self.game_observed_started = None
         self.game_command_exit_code = None
         launcher_only = getattr(self, "launcher_process_only", False)
@@ -2661,7 +2663,10 @@ class MainWindow(
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
         if not running:
-            running = get_running_game_processes(executable, started.timestamp())
+            search_started = getattr(self, "game_process_search_started", None)
+            running = get_running_game_processes(
+                executable, started.timestamp() if search_started is None else search_started
+            )
         for identity in running.keys() - previous.keys():
             logger.info("Game process appeared: pid=%s executable=%s", identity[0], running[identity])
         for identity in previous.keys() - running.keys():
@@ -3680,6 +3685,7 @@ class MainWindow(
             # Launch game
             try:
                 self.game_stopped_by_user = False
+                search_started = time.time()
                 process = subprocess.Popen(
                     launch_cmd,
                     env=env_vars,
@@ -3691,6 +3697,11 @@ class MainWindow(
                     errors="replace",
                     bufsize=1,
                 )
+                try:
+                    search_started = psutil.Process(process.pid).create_time()
+                except psutil.Error as error:
+                    logger.debug("Could not read game launcher start time: %s", error)
+                self.game_process_search_started = search_started
                 self.game_processes.append(process)
                 self.game_launch_monotonic = None
                 self._start_launch_output_reader(process)
