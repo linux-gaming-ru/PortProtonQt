@@ -14,7 +14,7 @@ jobs:
     name: Build native binaries on Debian 12
     runs-on: ubuntu-latest
     container:
-      image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+      image: debian:bookworm-20261218@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
       options: --privileged
 
     steps:
