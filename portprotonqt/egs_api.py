@@ -18,7 +18,11 @@ from portprotonqt.localization import get_store_content_languages
 from portprotonqt.logger import get_logger
 
 logger = get_logger(__name__)
-EGS_LOGIN_URL = "https://legendary.gl/epiclogin"
+EGS_LOGIN_URL = (
+    "https://www.epicgames.com/id/login?"
+    "redirectUrl=https%3A%2F%2Fwww.epicgames.com%2Fid%2Fapi%2Fredirect"
+    "%3FclientId%3D34a02cf8f4414e29b15921876da36f9a%26responseType%3Dcode"
+)
 LEGENDARY_RELEASE_URL = (
     "https://api.github.com/repos/Heroic-Games-Launcher/legendary/releases/latest"
 )
