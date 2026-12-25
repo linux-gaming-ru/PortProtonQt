@@ -621,6 +621,16 @@ def test_game_card_uses_exe_fallback_without_valid_cover(
     ("https://example.org/game.jpg", "game.jpg"),
     ("https://cdn2.steamgriddb.com/grid/unique-cover.png", "unique-cover.png"),
     ("https://deckyloader.ru/sgdb-cdn/grid/unique-cover.png", "unique-cover.png"),
+    ("https://linux-gaming.ru/static/images/games/game_132327_header_manual_98e4fc2f.png", "132327.png"),
+    ("https://linux-gaming.ru/static/images/games/game_143175_header_manual_fdaeb907.png", "143175.png"),
+    (
+        "https://linux-gaming.ru/static/images/games/game_143175_library_600x900_manual_fdaeb907.jpg",
+        "143175.jpg",
+    ),
+    (
+        "https://linux-gaming.ru/static/images/games/game_143175_icon_48x48_manual_fdaeb907.webp",
+        "143175_compat.webp",
+    ),
 ])
 def test_remote_cover_replaces_immediate_exe_fallback_only_on_success(
     tmp_path: Path,

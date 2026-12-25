@@ -37,6 +37,13 @@ HEAD_CACHE_NAME = "head_cache"
 HEAD_CACHE_OLD_PATTERN = "head_*.json"
 
 
+def _normalize_autoinstall_cover_url(url: str) -> str:
+    prefix = "https://linux-gaming.ru//static/images/"
+    if url.startswith(prefix):
+        return "https://linux-gaming.ru/static/images/" + url.removeprefix(prefix)
+    return url
+
+
 def remove_empty_custom_data_dirs(custom_data_dir: str) -> None:
     if not os.path.isdir(custom_data_dir):
         return
@@ -131,7 +138,7 @@ class PortProtonAPI:
         self.xdg_data_home = os.getenv("XDG_DATA_HOME", os.path.join(os.path.expanduser("~"), ".local", "share"))
         self.custom_data_dir = os.path.join(self.xdg_data_home, "PortProtonQt", "custom_data")
         self.portproton_location = get_portproton_location()
-        self._autoinstall_cache = None  # In-memory cache
+        self._autoinstall_cache: list[list[Any]] | list[tuple] | None = None
         self._head_positive_cache: set[str] = set()
         self._head_negative_cache: set[str] = set()
         self._head_failure_cache: dict[str, float] = {}
@@ -219,7 +226,14 @@ class PortProtonAPI:
                     games = data["games"]
                     if not self._autoinstall_cache_uses_urls(games):
                         return None
-                    self._autoinstall_cache = games
+                    self._autoinstall_cache = [
+                        [
+                            _normalize_autoinstall_cover_url(value)
+                            if index in (2, 14, 15) and isinstance(value, str) else value
+                            for index, value in enumerate(game)
+                        ]
+                        for game in games
+                    ]
                     logger.info(f"Loaded {len(self._autoinstall_cache)} cached autoinstall games")
                     return self._autoinstall_cache
             except Exception as e:
@@ -494,8 +508,10 @@ class PortProtonAPI:
             return None
 
         description = self._get_autoinstall_field(game, "description", lang_code)
-        compact_icon = game.get("icon_compact_url") or ""
-        full_icon = game.get("icon_full_url") or ""
+        compact_icon = game.get("icon_compact_url")
+        full_icon = game.get("icon_full_url")
+        compact_icon = _normalize_autoinstall_cover_url(compact_icon) if isinstance(compact_icon, str) else ""
+        full_icon = _normalize_autoinstall_cover_url(full_icon) if isinstance(full_icon, str) else ""
         exe_name = f"game_{game_id}"
 
         return (

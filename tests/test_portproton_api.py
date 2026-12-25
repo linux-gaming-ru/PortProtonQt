@@ -219,6 +219,36 @@ def test_autoinstall_custom_data_uses_unique_exe_name(
     assert not (custom_root / "launcher").exists()
 
 
+def test_autoinstall_normalizes_ppdb_cover_urls_from_api_and_disk(
+    tmp_config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("portprotonqt.config.cache.CACHE_DIR", tmp_path / "cache")
+    api = PortProtonAPI()
+    base = "https://linux-gaming.ru"
+    compact = "/static/images/games/game_1459_icon_48x48_manual_abc.webp"
+    full = "/static/images/games/game_1459_library_600x900_manual_2ae8d838.jpg?key=a//b"
+    script = f"{base}/static/autoinstall/scripts/game_1459.ppai"
+    fresh = api._create_autoinstall_game_tuple({
+        "id": 1459,
+        "name": "Game",
+        "ppai_url": script,
+        "icon_compact_url": f"{base}/{compact}",
+        "icon_full_url": f"{base}/{full}",
+    }, "en")
+
+    assert fresh is not None
+    assert fresh[2] == fresh[15] == base + full
+    assert fresh[14] == base + compact
+    assert fresh[5] == f"autoinstall:{script}"
+
+    legacy = list(fresh)
+    legacy[2] = legacy[15] = f"{base}/{full}"
+    legacy[14] = f"{base}/{compact}"
+    api._save_autoinstall_cache([legacy])
+
+    assert api._load_autoinstall_cache() == [list(fresh)]
+
+
 def test_autoinstall_refresh_clears_cached_ppdb_images(
     tmp_config_dir: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
