@@ -77,7 +77,7 @@ SVG_KEEP_PAINT_VALUES = {"none", "transparent", "inherit", "initial", "unset", "
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 SVG_CACHE_VERSION = 2
 NON_INHERITED_THEME_CONSTANTS = {"ICON_COLORS"}
-SYSTEM_THEME_POLL_INTERVAL_MS = 200
+SYSTEM_THEME_POLL_INTERVAL_MS = 2000
 SYSTEM_THEME_POLL_STEP_MS = 200
 PORTAL_APPEARANCE_NAMESPACE = "org.freedesktop.appearance"
 PORTAL_COLOR_SCHEME_KEY = "color-scheme"
@@ -945,6 +945,7 @@ class SystemThemeWatcher(QThread):
     def __init__(self, initial_light: bool, parent=None) -> None:
         super().__init__(parent)
         self._last_light = initial_light
+        self.polling_active = True
 
     def run(self) -> None:
         try:
@@ -996,6 +997,10 @@ class SystemThemeWatcher(QThread):
     def _poll_system_theme(self) -> None:
         elapsed_ms = SYSTEM_THEME_POLL_INTERVAL_MS
         while not self.isInterruptionRequested():
+            if not self.polling_active:
+                self.msleep(SYSTEM_THEME_POLL_STEP_MS)
+                elapsed_ms = SYSTEM_THEME_POLL_INTERVAL_MS
+                continue
             if elapsed_ms >= SYSTEM_THEME_POLL_INTERVAL_MS:
                 is_light = _is_system_light_theme()
                 if is_light != self._last_light:

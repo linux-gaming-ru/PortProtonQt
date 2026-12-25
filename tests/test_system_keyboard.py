@@ -73,6 +73,30 @@ def test_layer_shell_keeps_qt_window_offscreen(
         window.hide()
 
 
+def test_hidden_input_worker_waits_without_polling(monkeypatch: pytest.MonkeyPatch) -> None:
+    worker = SystemInputWorker()
+    device = MagicMock()
+    refresh = MagicMock()
+    monkeypatch.setattr(worker, '_refresh_state', refresh)
+    timeouts: list[float | None] = []
+
+    def get_command(*, timeout: float | None) -> tuple[str, tuple[int, ...]]:
+        timeouts.append(timeout)
+        if len(timeouts) == 1:
+            worker.enabled.set()
+        elif len(timeouts) == 2:
+            worker.enabled.clear()
+        else:
+            worker.stopping.set()
+        return '', ()
+
+    monkeypatch.setattr(worker.commands, 'get', get_command)
+    worker._run_commands(device)
+
+    assert timeouts == [None, system_input.INPUT_POLL_SECONDS, None]
+    refresh.assert_called_once_with(device)
+
+
 @pytest.mark.parametrize('toggle_before_started', [False, True])
 def test_prestarted_keyboard_waits_for_toggle(
     application: QApplication, monkeypatch: pytest.MonkeyPatch, toggle_before_started: bool,
@@ -1267,6 +1291,7 @@ def test_wayland_mouse_moves_selection_and_shows_pressed_state(
 
     keyboard_window.ready = True
     keyboard_window.show_keyboard()
+    assert keyboard_window.worker.commands.get_nowait() == ('', ())
     application.processEvents()
     keyboard = keyboard_window.keyboard
     target = keyboard.buttons['q']
@@ -1297,6 +1322,7 @@ def test_wayland_release_after_keyboard_rebuild(
 
     keyboard_window.ready = True
     keyboard_window.show_keyboard()
+    assert keyboard_window.worker.commands.get_nowait() == ('', ())
     application.processEvents()
     keyboard = keyboard_window.keyboard
     target = keyboard.buttons['q']

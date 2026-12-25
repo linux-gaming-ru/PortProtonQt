@@ -70,7 +70,6 @@ class GameCardAnimations:
         self.gradient_anim.setDuration(self._config_value("gradient_anim_duration"))
         self.gradient_anim.setStartValue(self._config_value("gradient_start_angle"))
         self.gradient_anim.setEndValue(self._config_value("gradient_end_angle"))
-        self.gradient_anim.setLoopCount(-1)
         self.gradient_anim.start()
 
     def _easing_curve(self, easing_key: str) -> QEasingCurve:

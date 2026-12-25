@@ -426,7 +426,9 @@ class SystemKeyboardWindow(QWidget, MainWindowControlHintsMixin):
         self.wanted_visible = True
         if not self.ready:
             return
-        self.worker.enabled.set()
+        if not self.worker.enabled.is_set():
+            self.worker.enabled.set()
+            self.worker.commands.put(('', ()))
         self._position_keyboard()
         self.keyboard.show()
         self.show()

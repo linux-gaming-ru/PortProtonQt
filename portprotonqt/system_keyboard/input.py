@@ -76,8 +76,9 @@ class SystemInputWorker(QThread):
     def _run_commands(self, device: UInput) -> None:
         next_poll = 0.0
         while not self.stopping.is_set():
+            was_enabled = self.enabled.is_set()
             try:
-                action, codes = self.commands.get(timeout=INPUT_POLL_SECONDS)
+                action, codes = self.commands.get(timeout=INPUT_POLL_SECONDS if was_enabled else None)
             except Empty:
                 action, codes = '', ()
             if self.stopping.is_set():
@@ -91,7 +92,7 @@ class SystemInputWorker(QThread):
             except ValueError as error:
                 logger.warning('Invalid system keyboard command: %s', error)
                 self.warning.emit(str(error))
-            if action or time.monotonic() >= next_poll:
+            if self.enabled.is_set() and (not was_enabled or action or time.monotonic() >= next_poll):
                 self._refresh_state(device)
                 next_poll = time.monotonic() + INPUT_POLL_SECONDS
 
