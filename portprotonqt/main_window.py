@@ -196,7 +196,10 @@ class MainWindow(
         if hasattr(self, "game_library_manager"):
             QTimer.singleShot(0, self, self.game_library_manager.load_visible_images)
 
-    def _on_application_state_changed(self, _state: Qt.ApplicationState) -> None:
+    def _on_application_state_changed(self, state: Qt.ApplicationState) -> None:
+        watcher = getattr(self, "system_theme_watcher", None)
+        if watcher is not None:
+            watcher.polling_active = state == Qt.ApplicationState.ApplicationActive
         self._update_cursor_visibility()
         self._update_animated_covers_activity()
 
@@ -608,6 +611,7 @@ class MainWindow(
             app.applicationStateChanged.connect(self._on_application_state_changed)
             is_light = app.styleHints().colorScheme() == Qt.ColorScheme.Light
             self.system_theme_watcher = SystemThemeWatcher(is_light, self)
+            self.system_theme_watcher.polling_active = app.applicationState() == Qt.ApplicationState.ApplicationActive
             self.system_theme_watcher.theme_changed.connect(self._on_system_theme_detected)
             app.styleHints().colorSchemeChanged.connect(
                 self._on_qt_color_scheme_changed

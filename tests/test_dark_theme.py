@@ -193,6 +193,24 @@ def test_system_theme_watcher_emits_change(monkeypatch):
     assert detected == [True]
 
 
+def test_system_theme_watcher_skips_background_poll_and_refreshes_on_focus(monkeypatch) -> None:
+    watcher = SystemThemeWatcher(initial_light=False)
+    watcher.polling_active = False
+    detected: list[bool] = []
+    watcher.theme_changed.connect(detected.append)
+    interruptions = iter((False, False, True))
+    monkeypatch.setattr(watcher, "isInterruptionRequested", lambda: next(interruptions))
+    monkeypatch.setattr(watcher, "msleep", lambda _: setattr(watcher, "polling_active", True))
+
+    def detect() -> bool:
+        assert watcher.polling_active
+        return True
+
+    monkeypatch.setattr("portprotonqt.theme_manager._is_system_light_theme", detect)
+    watcher._poll_system_theme()
+    assert detected == [True]
+
+
 def test_system_theme_watcher_emits_portal_change() -> None:
     watcher = SystemThemeWatcher(initial_light=False)
     detected = []
