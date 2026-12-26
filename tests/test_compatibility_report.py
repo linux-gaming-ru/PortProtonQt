@@ -87,10 +87,13 @@ def test_always_report_environment_bypasses_duration(
     assert compatibility.is_suspected_crash(3600.0, True, str(executable)) is True
 
 
+@mark.parametrize("has_rune", [False, True])
 def test_analyze_launch_reports_graphics_runtime_and_context(
-    tmp_path: Path, monkeypatch: MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch, has_rune: bool
 ) -> None:
     executable = tmp_path / "game.exe"
+    if has_rune:
+        (tmp_path / "RuNe64.dll").touch()
     executable.touch()
     monkeypatch.setattr(compatibility.pefile, "PE", lambda *_args, **_kwargs: FakePE())
     monkeypatch.setattr(compatibility, "get_portproton_env", lambda _path: {"PW_WINDOWS_VER": "10"})
@@ -113,6 +116,7 @@ def test_analyze_launch_reports_graphics_runtime_and_context(
         str(tmp_path),
     )
 
+    assert ("lsteamclient=d" in report) == has_rune
     assert "Exit code: 1" in report
     assert "Architecture: 64-bit" in report
     assert "Prefix: GAME" in report

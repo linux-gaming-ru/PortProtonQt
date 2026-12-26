@@ -284,6 +284,19 @@ class ButtonInputMixin(InputMixin):
         self, focused: QWidget | None, button_code: int, value: int
     ) -> None:
         if button_code in BUTTONS['confirm']:
+            manager = getattr(self._parent, "game_library_manager", None)
+            if (
+                focused is not None
+                and manager is not None
+                and self._parent.stackedWidget.currentIndex() == 0
+                and not manager.filtered_games
+                and (
+                    focused in self._parent.tabButtons.values()
+                    or focused is getattr(self._parent, "leftNavButton", None)
+                    or focused is getattr(self._parent, "rightNavButton", None)
+                )
+            ):
+                return
             if not isinstance(focused, GameCard):
                 SoundManager().play_widget_sound(focused)
             QTimer.singleShot(0, self._parent.activateFocusedWidget)

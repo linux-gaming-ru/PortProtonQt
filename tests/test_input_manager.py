@@ -1120,6 +1120,30 @@ def test_standard_confirm_activates_focused_widget(monkeypatch: MonkeyPatch) -> 
     assert sounds == [focused]
 
 
+def test_empty_library_confirm_does_not_activate_tab_navigation() -> None:
+    app = QApplication.instance() or QApplication([])
+    activations = []
+    left, tab, right = QWidget(), QWidget(), QWidget()
+    manager = InputManager.__new__(InputManager)
+    manager._parent = cast(
+        MainWindowProtocol,
+        SimpleNamespace(
+            activateFocusedWidget=lambda: activations.append(True),
+            game_library_manager=SimpleNamespace(filtered_games=[]),
+            stackedWidget=SimpleNamespace(currentIndex=lambda: 0),
+            tabButtons={1: tab},
+            leftNavButton=left,
+            rightNavButton=right,
+        ),
+    )
+
+    for focused in (left, tab, right):
+        manager._handle_standard_button(focused, PAD_BUTTON_SOUTH, 1)
+    app.processEvents()
+
+    assert activations == []
+
+
 def test_guide_select_combination_refreshes_games() -> None:
     timer_events: list[str | int] = []
     refreshes: list[bool] = []

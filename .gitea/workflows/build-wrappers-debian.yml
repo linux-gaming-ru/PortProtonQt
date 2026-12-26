@@ -14,7 +14,7 @@ jobs:
     name: Build native binaries on Debian 12
     runs-on: ubuntu-latest
     container:
-      image: debian:12
+      image: debian:bookworm-20261218@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
       options: --privileged
 
     steps:
@@ -25,12 +25,12 @@ jobs:
           apt-get update -o APT::Update::Error-Mode=any && apt-get install -y "$@"
 
       - name: Set up Node.js
-        uses: https://git.linux-gaming.ru/actions/setup-node@v2
+        uses: https://git.linux-gaming.ru/actions/setup-node@7c12f8017d5436eb855f1ed4399f037a36fbd9e8 # v2
         with:
           node-version: 20
 
       - name: Checkout code
-        uses: https://git.linux-gaming.ru/actions/checkout@v3
+        uses: https://git.linux-gaming.ru/actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3
         with:
           ref: ${{ gitea.ref }}
           token: ${{ secrets.GITEA_TOKEN }}
