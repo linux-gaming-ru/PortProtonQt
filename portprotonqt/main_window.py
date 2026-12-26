@@ -71,6 +71,7 @@ from portprotonqt.compatibility_report import (
     CompatibilityLaunch,
     analyze_launch,
     get_running_game_processes,
+    get_wine_elf_loaders,
     has_dxvk_vulkan_incompatibility,
     is_suspected_crash,
 )
@@ -2428,6 +2429,9 @@ class MainWindow(
             if status == GAME_EXIT_MARKER:
                 self.game_command_exit_code = int(percent) if percent is not None else None
                 continue
+            if status and status.startswith("WINELOADER="):
+                self.game_wine_environment["WINELOADER"] = status.split("=", 1)[1]
+                continue
             if launch_started:
                 if not self.game_launch_started:
                     self.game_launch_monotonic = time.monotonic()
@@ -2486,6 +2490,7 @@ class MainWindow(
         self.game_process_search_started = None
         self.game_observed_started = None
         self.game_command_exit_code = None
+        self.game_wine_environment = {}
         launcher_only = getattr(self, "launcher_process_only", False)
         self.launcher_process_only = False
         self.game_processes = [] if launcher_only else [
@@ -2683,6 +2688,7 @@ class MainWindow(
     def _start_launch_output_reader(self, process: subprocess.Popen[str]) -> None:
         """Start background reader for PortProton launch output."""
         self.launch_output_queue = Queue()
+        self.game_wine_environment = {}
         self.launch_output_thread = Thread(
             target=self._read_launch_output,
             args=(process,),
@@ -2696,6 +2702,9 @@ class MainWindow(
             return
         for line in process.stdout:
             state = self._read_process_status_line(line)
+            text = line.rstrip("\r\n")
+            if text.startswith("WINELOADER="):
+                state = (text, None, False)
             if state is not None:
                 self.launch_output_queue.put(state)
 
@@ -2767,6 +2776,7 @@ class MainWindow(
             executable=executable,
             exit_code=exit_code,
             duration=duration,
+            wine_environment=getattr(self, "game_wine_environment", {}).copy(),
         )
         logger.info(
             "Compatibility launch: executable=%s duration=%.3fs wine_exit_code=%s "
@@ -2790,8 +2800,12 @@ class MainWindow(
     ) -> None:
         try:
             incompatible_dxvk = has_dxvk_vulkan_incompatibility(launch.executable)
-            if not incompatible_dxvk and not is_suspected_crash(
+            suspected_crash = incompatible_dxvk or is_suspected_crash(
                 launch.duration, stopped_by_user, launch.executable, launch.exit_code
+            )
+            wine_loaders = None if suspected_crash else get_wine_elf_loaders(launch.wine_environment or {})
+            if wine_loaders is not None and not any(
+                loader and not os.path.isfile(loader) for loader in wine_loaders.values()
             ):
                 logger.info(
                     "Compatibility report skipped: crash criteria not met "
@@ -2802,7 +2816,7 @@ class MainWindow(
                 )
                 return
             logger.info("Compatibility analysis started: %s", launch.executable)
-            report = analyze_launch(launch, self.portproton_location or "")
+            report = analyze_launch(launch, self.portproton_location or "", wine_loaders)
         except (OSError, ValueError, TypeError) as error:
             logger.error("Compatibility analysis failed for %s: %s", launch.executable, error)
             return

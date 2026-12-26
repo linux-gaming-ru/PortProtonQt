@@ -220,15 +220,24 @@ printf '%s' "$FILE_DESCRIPTION" > "$PATH_TO_GAME/description"
     ]
 
 
-@mark.parametrize("runtime,logging", [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")])
+@mark.parametrize("runtime,logging,outcome", [
+    ("0", "0", "exit"), ("0", "1", "exit"), ("1", "0", "exit"), ("1", "1", "exit"),
+    ("1", "0", "glibc"), ("1", "0", "warning"),
+])
 def test_wine_exit_code_survives_log_output_and_wineserver_wait(
-    tmp_path: Path, runtime: str, logging: str,
+    tmp_path: Path, runtime: str, logging: str, outcome: str,
 ) -> None:
     helper = Path("build-aux/share/portproton/scripts/functions_helper").read_text()
     definition = helper.split("pw_run () {", 1)[1].split("export -f pw_run", 1)[0]
     script = "pw_run () {" + definition + '''
 check_variables () { :; }
-pw_launch_wrapper () { return 37; }
+pw_launch_wrapper () {
+    case "$outcome" in
+        exit) return 37 ;;
+        glibc) echo "/dist/files/lib/wine/i386-unix/wine: /lib/i386-linux-gnu/libc.so.6: version 'GLIBC_2.34' not found (required by /dist/files/lib/wine/i386-unix/wine)" >&2 ;;
+        warning) echo 'pressure-vessel-wrap: W: Cannot determine ld.so for i386-linux-gnu' >&2 ;;
+    esac
+}
 wait_wineserver () { return 0; }
 print_info () { :; }
 PATH_TO_GAME="$1"
@@ -237,18 +246,20 @@ PW_LOG_FILE="$1/wine.log"
 PW_EXE_FILE="$1/game.exe"
 PW_USE_RUNTIME="$2"
 PW_LOG="$3"
+outcome="$4"
 pw_run "$PW_EXE_FILE"
 exit $?
 '''
     (tmp_path / "game.exe").touch()
 
     result = subprocess.run(
-        ["bash", "-c", script, "bash", str(tmp_path), runtime, logging],
+        ["bash", "-c", script, "bash", str(tmp_path), runtime, logging, outcome],
         capture_output=True, text=True, env={"PATH": os.defpath}, check=False,
     )
 
-    assert result.returncode == 37, result.stderr
-    assert result.stdout.count("PORTPROTONQT_GAME_EXIT_CODE=37") == 1
+    expected = 37 if outcome == "exit" else 0
+    assert result.returncode == expected, result.stderr
+    assert result.stdout.count(f"PORTPROTONQT_GAME_EXIT_CODE={expected}") == 1
 
 
 def test_vk_gpu_info_uses_build_aux_binary() -> None:

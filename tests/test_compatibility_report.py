@@ -102,11 +102,6 @@ def test_analyze_launch_reports_graphics_runtime_and_context(
     monkeypatch.setattr(compatibility, "get_vulkan_use_info", lambda *_args: "DXVK")
     monkeypatch.setattr(
         compatibility,
-        "_glibc_32_compatibility",
-        lambda: ("unavailable", ["Install or enable 32-bit glibc."]),
-    )
-    monkeypatch.setattr(
-        compatibility,
         "analyze_executable",
         lambda _path: {"highest_directx": "DirectX 11", "uses_opengl": False},
     )
@@ -123,8 +118,7 @@ def test_analyze_launch_reports_graphics_runtime_and_context(
     assert "Configured 3D API: DXVK" in report
     assert "Detected 3D API: DirectX 11" in report
     assert "Detected Runtimes: Visual C++ 2015-2022" in report
-    assert "32-bit glibc: unavailable" in report
-    assert "- Install or enable 32-bit glibc." in report
+    assert "Wine ELF loader: unknown" in report
 
 
 def test_analyze_launch_detects_engine_and_dotnet_markers(
@@ -364,17 +358,74 @@ def test_dxvk_incompatibility_forces_report(monkeypatch: MonkeyPatch) -> None:
     assert compatibility.has_dxvk_vulkan_incompatibility("/games/game.exe") is True
 
 
-def test_glibc_32_compatibility_reports_missing_elf_loader(
-    monkeypatch: MonkeyPatch,
+def _elf_machine_header(machine: int) -> bytes:
+    return b"\x7fELF\x02\x01\x01" + bytes(11) + machine.to_bytes(2, "little")
+
+
+@mark.parametrize("header", [b"not an ELF file", _elf_machine_header(62)[:-1], _elf_machine_header(243)])
+def test_wine_elf_loaders_does_not_guess_unknown_machine(tmp_path: Path, header: bytes) -> None:
+    wine = tmp_path / "wine"
+    wine.write_bytes(header)
+    assert compatibility.get_wine_elf_loaders({"WINELOADER": str(wine)}) == {"Wine": ""}
+
+
+def test_wine_elf_loader_uses_only_wineloader(tmp_path: Path) -> None:
+    wine_loader = tmp_path / "actual wine loader"
+    wine = tmp_path / "wine"
+    interpreter = "/lib64/ld-linux-x86-64.so.2"
+    wine_loader.write_bytes(_elf_machine_header(62))
+    wine.write_bytes(_elf_machine_header(183))
+    environment = {
+        "WINELOADER": str(wine_loader), "WINE": str(wine), "PW_WINE_USE": "USE_SYSTEM_WINE",
+    }
+
+    assert compatibility.get_wine_elf_loaders(environment) == {"Wine": interpreter}
+
+    wine_loader.unlink()
+    assert compatibility.get_wine_elf_loaders(environment) == {"Wine": ""}
+
+
+@mark.parametrize("bin_dir,machine,companion", [
+    ("bin-wow64", 62, True),
+    ("bin-arm64", 183, False),
+    ("bin", 183, True),
+    ("bin", 62, False),
+    ("files/bin", 62, True),
+    ("dist/bin", 62, True),
+])
+def test_wine_elf_loaders_checks_exported_wine_and_i386_companion(
+    tmp_path: Path, bin_dir: str, machine: int, companion: bool,
 ) -> None:
-    monkeypatch.setattr(compatibility.os.path, "isfile", lambda _path: False)
+    runner = tmp_path / "compatibilitytools.d" / "wine-wow64"
+    wine = runner / bin_dir / "wine"
+    wine.parent.mkdir(parents=True)
+    wine.write_bytes(_elf_machine_header(machine))
+    if companion:
+        wine_i386 = wine.parent.parent / "lib/wine/i386-unix/wine"
+        wine_i386.parent.mkdir(parents=True)
+        wine_i386.touch()
+    environment = {"PW_WINE_USE": str(runner), "WINE_LIBRARY_PATH": str(tmp_path / "other-lib")}
+    assert compatibility.get_wine_elf_loaders(environment) == {"Wine": ""}
+    assert compatibility._wine_loader_status("") == "unknown"
 
-    details, suggestions = compatibility._glibc_32_compatibility()
+    environment["WINELOADER"] = str(wine)
+    expected = {"Wine": "/lib/ld-linux-aarch64.so.1" if machine == 183 else "/lib64/ld-linux-x86-64.so.2"}
+    if machine == 62 and companion and bin_dir != "bin-wow64":
+        expected["i386 Wine"] = "/lib/ld-linux.so.2"
+    assert compatibility.get_wine_elf_loaders(environment) == expected
 
-    assert details == "unavailable (missing /lib/ld-linux.so.2)"
-    assert suggestions == [
-        "Install or enable 32-bit glibc with its ELF loader."
-    ]
+
+def test_wine_loader_status_checks_exact_path_in_report_environment(tmp_path: Path) -> None:
+    loader = tmp_path / "ld-linux-x86-64.so.2"
+    loader.touch()
+    assert compatibility._wine_loader_status(str(loader)) == (
+        f"{loader} (present)"
+    )
+
+    loader.rename(loader.with_suffix(".2.bak"))
+    assert compatibility._wine_loader_status(str(loader)) == (
+        f"{loader} (ERROR: missing)"
+    )
 
 
 def test_suggestions_omit_gamemode_and_discrete_gpu_when_not_integrated() -> None:
