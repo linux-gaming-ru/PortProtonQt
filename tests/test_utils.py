@@ -652,7 +652,8 @@ class TestGetSteamLaunchCommands:
             result = get_steam_launch_commands("730")
             assert result == []
 
-    def test_flatpak_steam(self, tmp_path: Path):
+    def test_flatpak_steam(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.delenv("FLATPAK_ID", raising=False)
         steam_dir = tmp_path / ".var" / "app" / "com.valvesoftware.Steam" / "data" / "Steam"
         steam_dir.mkdir(parents=True)
         with (
@@ -663,6 +664,26 @@ class TestGetSteamLaunchCommands:
             assert len(result) == 1
             assert "flatpak" in result[0][0]
             assert "730" in result[0]
+
+
+    @pytest.mark.parametrize(
+        ("steam_path", "command"),
+        [
+            (".steam/steam", ["steam"]),
+            (".var/app/com.valvesoftware.Steam/data/Steam", ["flatpak", "run", "com.valvesoftware.Steam"]),
+            ("snap/steam/common/.local/share/Steam", ["snap", "run", "steam"]),
+        ],
+    )
+    def test_launch_from_flatpak(
+        self, monkeypatch: pytest.MonkeyPatch, steam_path: str, command: list[str]
+    ) -> None:
+        monkeypatch.setenv("FLATPAK_ID", "org.example.Launcher")
+        monkeypatch.setattr(
+            "portprotonqt.steam_api.utils.get_steam_home", lambda: Path("/home/test") / steam_path
+        )
+        assert get_steam_launch_commands("730") == [
+            ["flatpak-spawn", "--host", *command, "-applaunch", "730"]
+        ]
 
 
 class TestGetSteamCompatTool:
