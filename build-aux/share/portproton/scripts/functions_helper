@@ -4306,7 +4306,7 @@ pw_run () {
     PW_LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}:${WINE_LIBRARY_PATH}"
 
     echo "##### Current variables #####" > "$PW_TMPFS_PATH/var.log"
-    env | grep -E '^(DXVK_|VKD3D_|D7VK_|FEX_|WINE|PATH|PW_)' \
+    env | grep -E '^(DXVK_|VKD3D_|D7VK_|FEX_|WINE|PATH|PW_|PROTON_DLSS_|PROTON_ENABLE_NGX_UPDATER=|PROTON_NVIDIA_|NVPRESENT_)' \
         | grep -vE '^PW_GENERATE_' \
         | tee -a "$PW_TMPFS_PATH/var.log"
 

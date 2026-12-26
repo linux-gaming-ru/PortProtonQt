@@ -289,6 +289,16 @@ get_wine_and_pfx () {
     unset PW_USE_SUPPLIED_DXVK_VKD3D
 }
 
+if [[ "${PPQT_REPORT_NVIDIA_GPU:-}" == "1" && ( "$1" == "--show-ppdb" || "$1" == "--get-user-conf" ) ]] ; then
+    for pci_device in /sys/bus/pci/devices/* ; do
+        [[ -r "$pci_device/vendor" && -r "$pci_device/class" ]] || continue
+        if [[ $(<"$pci_device/vendor") == "0x10de" && $(<"$pci_device/class") == 0x03* ]] ; then
+            printf 'PPQT_HAS_NVIDIA_GPU=1\n'
+            break
+        fi
+    done
+fi
+
 case "$1" in
     --help)
         help_info () {

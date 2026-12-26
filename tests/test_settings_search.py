@@ -66,6 +66,54 @@ def test_ppdb_settings_display_decodes_escaping(monkeypatch: pytest.MonkeyPatch,
     assert dialog.current_settings[key] == r'"Z:\My Game\game.exe" $HOME `literal`'
 
 
+@pytest.mark.parametrize("available", [False, True])
+@pytest.mark.parametrize("user_conf", [False, True])
+def test_nvidia_settings_load(
+    monkeypatch: pytest.MonkeyPatch, available: bool, user_conf: bool,
+) -> None:
+    from PySide6.QtCore import QProcess
+    from PySide6.QtWidgets import QTabWidget
+    from portprotonqt.dialogs import settings_dialog as module
+    from portprotonqt.theme_manager import ThemeWrapper, load_theme
+
+    monkeypatch.setattr(module, "_get_numa_nodes", lambda: [])
+    dialog = MagicMock(user_conf=user_conf, game_source="local", plugins_ver=None)
+    dialog.toggle_settings = {}
+    dialog.lg_dist_aliases = {}
+    dialog.theme = ThemeWrapper(load_theme("standart"))
+    dialog.tab_widget = QTabWidget()
+    dialog.nvidia_form = None
+    dialog.nvidia_widgets = {}
+    dialog._nvidia_settings = module.ExeSettingsDialog._nvidia_settings
+    dialog._populate_nvidia.side_effect = lambda exists: module.ExeSettingsDialog._populate_nvidia(dialog, exists)
+    key = "DXVK_NVAPI_DRS_SETTINGS"
+    sr_preset = "NGX_DLSS_SR_OVERRIDE_RENDER_PRESET_SELECTION"
+    value = f"NGX_DLSS_FG_OVERRIDE=on,{sr_preset}=render_preset_k"
+    output = (
+        f'{key}="{value}"\nDXVK_NVAPI_VKREFLEX="1"\n'
+        'PROTON_DLSS_UPGRADE="310.5.3"\nPROTON_NVIDIA_NVCUDA="1"\nPROTON_NVIDIA_NVML="0"\n'
+    )
+    if available:
+        output += "PPQT_HAS_NVIDIA_GPU=1\n"
+    dialog.sender.return_value.readAllStandardOutput.return_value = QByteArray(output.encode())
+
+    module.ExeSettingsDialog.on_show_ppdb_finished(dialog, 0, QProcess.ExitStatus.NormalExit)
+
+    assert dialog.tab_widget.count() == int(available)
+    if not available:
+        assert not dialog.nvidia_widgets
+        return
+    assert dialog.tab_widget.tabText(0) == "NVIDIA"
+    assert dialog.current_settings[key] == value
+    assert dialog.nvidia_widgets[sr_preset].currentData() == "RENDER_PRESET_K"
+    assert dialog.nvidia_widgets["NGX_DLSS_RR_OVERRIDE_RENDER_PRESET_SELECTION"].findData("RENDER_PRESET_K") == -1
+    assert dialog.nvidia_widgets["NGX_DLSS_FG_OVERRIDE_RENDER_PRESET_SELECTION"].findData("RENDER_PRESET_B") >= 0
+    assert dialog.nvidia_widgets["PROTON_DLSS_UPGRADE"].currentData() == "310.5.3"
+    assert dialog.nvidia_widgets["DXVK_NVAPI_VKREFLEX"].currentData() == "1"
+    assert dialog.nvidia_widgets["PROTON_NVIDIA_NVCUDA"].currentData() == "1"
+    assert dialog.nvidia_widgets["PROTON_NVIDIA_NVML"].currentData() == "0"
+
+
 @pytest.mark.parametrize("machine, blocked", [("aarch64", True), ("arm64", True), ("x86_64", False)])
 @pytest.mark.parametrize("user_conf", [False, True])
 def test_bundled_dxvk_vkd3d_setting_is_locked_on_arm64(
@@ -1301,6 +1349,7 @@ def autosave_dialog(request, monkeypatch, tmp_path) -> tuple[QDialog, list[list[
     prefix.setEditable(True)
     prefix.setCurrentText('lower prefix')
     dialog.advanced_widgets = {} if user_conf else {'PW_PREFIX_NAME': prefix}
+    dialog.nvidia_widgets = {}
     dialog.value_mapping = {}
     dialog.game_source = ''
     dialog.gamescope_available = False
@@ -1332,6 +1381,60 @@ def autosave_dialog(request, monkeypatch, tmp_path) -> tuple[QDialog, list[list[
     monkeypatch.setattr(QProcess, 'start', lambda _self, program, args: calls.append(args))
 
     return dialog, calls, user_conf
+
+
+@pytest.mark.parametrize('autosave_dialog', [False, True], indirect=True)
+@pytest.mark.parametrize("key", ["DXVK_NVAPI_VKREFLEX", "PROTON_NVIDIA_LIBS", "PROTON_NVIDIA_NVCUDA"])
+def test_nvidia_settings_autosave(autosave_dialog: tuple, key: str) -> None:
+    from portprotonqt.dialogs.settings_dialog import ExeSettingsDialog
+
+    widget, calls, user_conf = autosave_dialog
+    dialog = cast(ExeSettingsDialog, widget)
+    dialog.advanced_widgets.clear()
+    combo = CustomComboBox(dialog)
+    combo.addItem("Default", "")
+    combo.addItem("Enabled", "1")
+    dialog.nvidia_widgets[key] = combo
+    combo.setCurrentIndex(1)
+
+    dialog.apply_changes()
+
+    assert dialog.saved_values == {key: "1"}
+    if user_conf:
+        assert calls == [["cli", "--set-user-conf", key, "1"]]
+    else:
+        assert calls == [["cli", "--edit-db", dialog.exe_path, f"{key}=1"]]
+
+
+@pytest.mark.parametrize('autosave_dialog', [False, True], indirect=True)
+def test_dlss_preset_autosave(autosave_dialog: tuple) -> None:
+    from portprotonqt.dialogs.settings_dialog import ExeSettingsDialog
+
+    widget, calls, user_conf = autosave_dialog
+    dialog = cast(ExeSettingsDialog, widget)
+    dialog.advanced_widgets.clear()
+    key = "DXVK_NVAPI_DRS_SETTINGS"
+    preset_key = "NGX_DLSS_FG_OVERRIDE_RENDER_PRESET_SELECTION"
+    extra = "NGX_DLSS_SR_MODE=quality,0x123=1"
+    dialog.original_values[key] = extra
+    combo = CustomComboBox(dialog)
+    combo.addItem("Default", "")
+    combo.addItem("B", "RENDER_PRESET_B")
+    dialog.nvidia_widgets[preset_key] = combo
+    combo.setCurrentIndex(1)
+
+    dialog.apply_changes()
+
+    expected = f"{extra},{preset_key}=RENDER_PRESET_B,NGX_DLSS_FG_OVERRIDE=on,SL_DLSS_OVERRIDE=on"
+    assert dialog.saved_values == {key: expected}
+    if user_conf:
+        assert calls == [["cli", "--set-user-conf", key, expected]]
+    else:
+        assert calls == [["cli", "--edit-db", dialog.exe_path, f"{key}={expected}"]]
+    dialog.original_values[key] = expected
+    assert dialog._collect_nvidia_changes() == []
+    combo.setCurrentIndex(0)
+    assert dialog._collect_nvidia_changes() == [f"{key}={extra},SL_DLSS_OVERRIDE=on"]
 
 
 @pytest.mark.parametrize('autosave_dialog', [False], indirect=True)

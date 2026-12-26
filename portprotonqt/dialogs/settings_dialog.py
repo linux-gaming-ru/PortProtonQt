@@ -7,7 +7,7 @@ import subprocess
 from html import escape
 from typing import cast, TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QObject, QEvent, QPoint, QProcess, QTimer, QUrl
+from PySide6.QtCore import Qt, QObject, QEvent, QPoint, QProcess, QProcessEnvironment, QTimer, QUrl
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
     QComboBox,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -79,6 +80,8 @@ from portprotonqt.virtual_keyboard import VirtualKeyboard
 
 logger = get_logger(__name__)
 theme_manager = ThemeManager()
+NVIDIA_DRS_KEY = "DXVK_NVAPI_DRS_SETTINGS"
+NVIDIA_PRESET_SUFFIX = "_RENDER_PRESET_SELECTION"
 TOGGLE_BOOL_KEYS = {
     'PW_USE_RESHADE',
     'PW_MANGOHUD',
@@ -224,6 +227,8 @@ class ExeSettingsDialog(
         self.advanced_settings_by_key = {}
         self.init_mangohud_state()
         self.init_gamescope_state()
+        self.nvidia_form: QFormLayout | None = None
+        self.nvidia_widgets: dict[str, QComboBox] = {}
         self.init_reshade_state()
         self.init_vkbasalt_state()
         self.blocked_keys = set()
@@ -604,6 +609,102 @@ class ExeSettingsDialog(
         self.clear_ppdb_button.clicked.connect(self.clear_ppdb_file)
         self._install_line_edit_event_filters()
 
+    def _populate_nvidia(self, available: bool) -> None:
+        if not available:
+            return
+        if self.nvidia_form is None:
+            tab = QWidget(self.tab_widget)
+            self.nvidia_form = QFormLayout(tab)
+            self.tab_widget.addTab(tab, "NVIDIA")
+            for key, (label, options) in self._nvidia_settings().items():
+                widget = CustomComboBox(theme=self.theme)
+                widget.addItem(_("Default"), "")
+                for text, value in options:
+                    widget.addItem(text, value)
+                self.nvidia_widgets[key] = widget
+                self.nvidia_form.addRow(label, widget)
+            self.nvidia_form.addRow(QLabel(_(
+                "Requires a compatible NVIDIA driver and Wine/Proton build. "
+                "Enable NVAPI / DLSS in Main for games that need it. "
+                "NVIDIA Libraries requires a Proton build with nvidia-libs, such as Proton-CachyOS. "
+                "The All NVIDIA libraries option enables every library regardless of the individual options."
+            ), wordWrap=True))
+        drs = {
+            entry.partition("=")[0].strip().upper(): entry.partition("=")[2].strip().upper()
+            for entry in self.current_settings.get(NVIDIA_DRS_KEY, "").split(",")
+        }
+        for key, widget in self.nvidia_widgets.items():
+            value = drs.get(key, "") if key.endswith(NVIDIA_PRESET_SUFFIX) else self.current_settings.get(key, "")
+            index = widget.findData(value)
+            if index < 0:
+                widget.addItem(value, value)
+                index = widget.count() - 1
+            widget.setCurrentIndex(index)
+
+    @staticmethod
+    def _nvidia_settings() -> dict[str, tuple[str, list[tuple[str, str]]]]:
+        toggles = [(_("Enabled"), "1"), (_("Disabled"), "0")]
+        settings = {
+            "DXVK_NVAPI_VKREFLEX": (_("NVIDIA Reflex (Vulkan layer)"), toggles),
+            "DXVK_NVAPI_D3D12_NV_SHADER_EXTN": (_("D3D12 NVIDIA shader extensions"), toggles),
+            "PROTON_ENABLE_NGX_UPDATER": (_("NVIDIA NGX updater"), toggles),
+            "PROTON_DLSS_INDICATOR": (_("DLSS indicator"), toggles),
+            "NVPRESENT_ENABLE_SMOOTH_MOTION": (_("NVIDIA Smooth Motion"), toggles),
+            "PROTON_DLSS_UPGRADE": (_("DLSS upgrade"), [(_("Latest version"), "1")]),
+        }
+        for kind, label, presets in (
+            ("SR", _("DLSS Super Resolution preset"), "MLKJFEDCBA"),
+            ("RR", _("DLSS Ray Reconstruction preset"), "FED"),
+            ("FG", _("DLSS Frame Generation preset"), "CBA"),
+        ):
+            options = [(_("Recommended"), "RENDER_PRESET_LATEST")]
+            options.extend((letter, f"RENDER_PRESET_{letter}") for letter in presets)
+            settings[f"NGX_DLSS_{kind}_OVERRIDE{NVIDIA_PRESET_SUFFIX}"] = (label, options)
+        settings.update({
+            "PROTON_NVIDIA_LIBS": (_("All NVIDIA libraries"), toggles),
+            "PROTON_NVIDIA_LIBS_NO_32BIT": (_("64-bit NVIDIA libraries only"), toggles),
+            "PROTON_NVIDIA_NVCUDA": (_("NVIDIA CUDA (nvcuda.dll)"), toggles),
+            "PROTON_NVIDIA_NVENC": (_("NVIDIA NVENC (video encoding)"), toggles),
+            "PROTON_NVIDIA_NVML": (_("NVIDIA NVML (GPU management)"), toggles),
+            "PROTON_NVIDIA_NVOPTIX": (_("NVIDIA OptiX (ray tracing)"), toggles),
+        })
+        return settings
+
+    def _collect_nvidia_changes(self) -> list[str]:
+        changes: list[str] = []
+        drs = {
+            entry.partition("=")[0].strip().upper(): entry
+            for entry in self.original_values.get(NVIDIA_DRS_KEY, "").split(",") if entry
+        }
+        drs_changed = False
+        for key, widget in self.nvidia_widgets.items():
+            value = str(widget.currentData())
+            if not key.endswith(NVIDIA_PRESET_SUFFIX):
+                if value != self.original_values.get(key, ""):
+                    changes.append(f"{key}={value}")
+                continue
+            if value == drs.get(key, "").partition("=")[2].strip().upper():
+                continue
+            drs_changed = True
+            override = key.removesuffix(NVIDIA_PRESET_SUFFIX)
+            if value:
+                drs[key] = f"{key}={value}"
+                drs[override] = f"{override}=on"
+                drs["SL_DLSS_OVERRIDE"] = "SL_DLSS_OVERRIDE=on"
+            else:
+                drs.pop(key, None)
+                prefix = override.removesuffix("OVERRIDE")
+                related_prefixes = (prefix, "NGX_DLSSG_") if prefix == "NGX_DLSS_FG_" else (prefix,)
+                if not any(other != override and other.startswith(related_prefixes) for other in drs):
+                    if drs.get(override, "").partition("=")[2].strip().lower() == "on":
+                        drs.pop(override)
+        if drs_changed:
+            if not any(key.startswith(("NGX_DLSS_", "NGX_DLSSG_")) for key in drs):
+                if drs.get("SL_DLSS_OVERRIDE", "").partition("=")[2].strip().lower() == "on":
+                    drs.pop("SL_DLSS_OVERRIDE")
+            changes.append(f"{NVIDIA_DRS_KEY}={','.join(drs.values())}")
+        return changes
+
     def load_current_settings(self):
         """Load available toggles and current settings."""
         self.settings_loading = True
@@ -616,6 +717,9 @@ class ExeSettingsDialog(
 
         process = QProcess(self)
         process.finished.connect(self.on_show_ppdb_finished)
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("PPQT_REPORT_NVIDIA_GPU", "1")
+        process.setProcessEnvironment(environment)
         command = ["cli", "--get-user-conf"] if self.user_conf else [
             "cli", "--show-ppdb", f"{self.exe_path}"
         ]
@@ -638,6 +742,7 @@ class ExeSettingsDialog(
             self.reject()
             return
 
+        nvidia_available = False
         if self.game_source == "native":
             try:
                 self.current_settings = load_native_settings(cast(str, self.exe_path))
@@ -648,7 +753,11 @@ class ExeSettingsDialog(
                 return
         elif exit_code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
             output = bytes(process.readAllStandardOutput().data()).decode('utf-8', 'ignore')
+            nvidia_keys = self._nvidia_settings().keys()
             for line in output.splitlines():
+                if line == "PPQT_HAS_NVIDIA_GPU=1":
+                    nvidia_available = True
+                    continue
                 line_stripped = line.strip()
                 if not line_stripped:
                     continue
@@ -669,6 +778,8 @@ class ExeSettingsDialog(
                             or key in DEFAULT_WINE_SETTING_KEYS.values()
                             or key in MANGOHUD_ENV_KEYS
                             or key in GAMESCOPE_ENV_KEYS
+                            or key in nvidia_keys
+                            or key == NVIDIA_DRS_KEY
                             or key in VKBASALT_ENV_KEYS
                             or key in RESHADE_ENV_KEYS
                             or key in TOGGLE_BOOL_KEYS
@@ -755,6 +866,7 @@ class ExeSettingsDialog(
         self.reshade_enable_button.setEnabled('PW_USE_RESHADE' not in self.blocked_keys)
         if self.gamescope_available:
             self.populate_gamescope()
+        self._populate_nvidia(nvidia_available)
         self.populate_favorites(select_tab=True)
 
         self.settings_container.setCurrentIndex(1)
@@ -1624,6 +1736,12 @@ class ExeSettingsDialog(
         self._filter_vkbasalt_settings(search_text)
         self._filter_reshade_settings(search_text)
         self._filter_gamescope_settings(search_text)
+        if self.nvidia_form is not None:
+            for key, widget in self.nvidia_widgets.items():
+                label = self.nvidia_form.labelForField(widget)
+                if isinstance(label, QLabel):
+                    matches = search_text in f"{key} {label.text()}".lower()
+                    self.nvidia_form.setRowVisible(widget, matches)
 
     def _connect_autosave(self) -> None:
         for widget in self.findChildren(QWidget):
@@ -1747,6 +1865,8 @@ class ExeSettingsDialog(
                     changes.append(f"{key}={new_val}")
             else:
                 continue
+
+        changes.extend(self._collect_nvidia_changes())
 
         mangohud_changes = self._collect_mangohud_changes()
         gamescope_changes = []

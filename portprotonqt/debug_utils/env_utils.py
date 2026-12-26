@@ -109,7 +109,10 @@ def get_portproton_env(exe_path: str | None) -> dict[str, str]:
         else:
             logger.debug(".ppdb file not found: %s", ppdb_file)
 
-    bash_script += 'env | grep -E "^(PW_|DXVK_|VKD3D_|D7VK_|FEX_)"'
+    bash_script += (
+        'env | grep -E "^(PW_|DXVK_|VKD3D_|D7VK_|FEX_|PROTON_DLSS_|'
+        'PROTON_ENABLE_NGX_UPDATER=|PROTON_NVIDIA_|NVPRESENT_)"'
+    )
 
     try:
         result = subprocess.run(
