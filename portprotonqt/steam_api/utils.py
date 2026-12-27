@@ -109,6 +109,15 @@ def get_steam_launch_commands(appid: str) -> list[list[str]]:
         return []
 
     steam_home_str = str(steam_home)
+    if os.getenv("FLATPAK_ID"):
+        if "/.var/app/com.valvesoftware.Steam/" in steam_home_str:
+            command = ["flatpak", "run", "com.valvesoftware.Steam"]
+        elif "/snap/steam/" in steam_home_str:
+            command = ["snap", "run", "steam"]
+        else:
+            command = ["steam"]
+        return [["flatpak-spawn", "--host", *command, "-applaunch", appid]]
+
     if "/.var/app/com.valvesoftware.Steam/" in steam_home_str:
         flatpak_cmd = shutil.which("flatpak")
         if flatpak_cmd:

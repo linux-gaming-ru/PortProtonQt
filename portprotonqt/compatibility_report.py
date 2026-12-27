@@ -30,12 +30,20 @@ from portprotonqt.scripts_utils.graphics_detector import analyze_executable
 logger = get_logger(__name__)
 
 CRASH_THRESHOLD_SECONDS = 7
+ELF_MACHINE_FIELD_END = 20
+ELF_MACHINE_I386 = 3
+ELF_MACHINE_X86_64 = 62
+ELF_MACHINE_AARCH64 = 183
+WINE_ELF_LOADERS = {
+    ELF_MACHINE_I386: "/lib/ld-linux.so.2",
+    ELF_MACHINE_X86_64: "/lib64/ld-linux-x86-64.so.2",
+    ELF_MACHINE_AARCH64: "/lib/ld-linux-aarch64.so.1",
+}
 COMPATIBILITY_ALWAYS_REPORT_ENV = "PORTPROTONQT_COMPATIBILITY_ALWAYS_REPORT"
 PE_MACHINE_AMD64 = 0x8664
 COMPATIBILITY_SCAN_BYTES = 4_194_304
 COMPATIBILITY_NEIGHBOR_SCAN_LIMIT = 20
 COMPATIBILITY_RULES_PATH = Path(__file__).with_name("compatibility_rules.json")
-I586_ELF_LOADER = "/lib/ld-linux.so.2"
 DXVK_VULKAN_REQUIREMENTS = {
     "6": ("Newest", "DXVK_NEW_VER", (1, 4)),
     "2": ("Stable", "DXVK_OLD_VER", (1, 3)),
@@ -98,6 +106,7 @@ class CompatibilityLaunch:
     executable: str
     exit_code: int | None
     duration: float
+    wine_environment: dict[str, str] | None = None
 
 
 def is_suspected_crash(
@@ -429,15 +438,43 @@ def has_dxvk_vulkan_incompatibility(executable: str) -> bool:
     return bool(suggestions)
 
 
-def _glibc_32_compatibility() -> tuple[str, list[str]]:
-    if os.path.isfile(I586_ELF_LOADER):
-        return "available", []
-    return (
-        f"unavailable (missing {I586_ELF_LOADER})",
-        [
-            "Install or enable 32-bit glibc with its ELF loader."
-        ],
-    )
+def get_wine_elf_loaders(environment: dict[str, str]) -> dict[str, str]:
+    """Return expected loader paths for the selected Wine build."""
+    wine = Path(environment.get("WINELOADER", ""))
+    if not wine.is_absolute() or not wine.is_file():
+        return {"Wine": ""}
+    machine = _wine_elf_machine(wine)
+    loaders = {"Wine": WINE_ELF_LOADERS.get(machine, "")}
+    if machine == ELF_MACHINE_X86_64 and wine.parent.name == "bin":
+        wine_i386 = wine.parent.parent / "lib" / "wine" / "i386-unix" / "wine"
+        if wine_i386.is_file():
+            loaders["i386 Wine"] = WINE_ELF_LOADERS[ELF_MACHINE_I386]
+    return loaders
+
+
+def _wine_elf_machine(wine: Path) -> int:
+    try:
+        with wine.open("rb") as binary:
+            header = binary.read(ELF_MACHINE_FIELD_END)
+    except OSError as exc:
+        logger.debug("Could not read Wine ELF header: %s", exc)
+        return 0
+    if len(header) != ELF_MACHINE_FIELD_END or not header.startswith(b"\x7fELF"):
+        return 0
+    # EI_DATA selects the byte order of e_machine (the last two bytes read).
+    byte_order = header[5]
+    if byte_order == 1:
+        return int.from_bytes(header[-2:], "little")
+    if byte_order == 2:
+        return int.from_bytes(header[-2:], "big")
+    return 0
+
+
+def _wine_loader_status(loader: str) -> str:
+    if not loader:
+        return "unknown"
+    status = "present" if os.path.isfile(loader) else "ERROR: missing"
+    return f"{loader} ({status})"
 
 
 def _compatibility_suggestions(
@@ -506,7 +543,9 @@ def _format_signature_details(items: list[dict[str, str]]) -> list[str]:
     return lines
 
 
-def analyze_launch(launch: CompatibilityLaunch, portproton_path: str) -> str:
+def analyze_launch(
+    launch: CompatibilityLaunch, portproton_path: str, wine_loaders: dict[str, str] | None = None,
+) -> str:
     """Build a local compatibility report for a failed launch."""
     architecture, findings = _analyze_pe(launch.executable)
     rules = _load_rules()
@@ -547,8 +586,9 @@ def analyze_launch(launch: CompatibilityLaunch, portproton_path: str) -> str:
     )
     dxvk_compatibility, version_suggestions = _dxvk_vulkan_compatibility(environment)
     suggestions.extend(version_suggestions)
-    glibc_32_compatibility, glibc_32_suggestions = _glibc_32_compatibility()
-    suggestions.extend(glibc_32_suggestions)
+    if wine_loaders is None:
+        wine_environment = launch.wine_environment
+        wine_loaders = get_wine_elf_loaders(environment if wine_environment is None else wine_environment)
     lines = [
         f"Executable: {launch.executable}",
         f"Exit code: {launch.exit_code if launch.exit_code is not None else 'unknown'}",
@@ -558,8 +598,8 @@ def analyze_launch(launch: CompatibilityLaunch, portproton_path: str) -> str:
         f"Wine/Proton: {get_wine_version(portproton_path, launch.executable)}",
         f"Configured 3D API: {get_vulkan_use_info(portproton_path, launch.executable)}",
         f"Detected 3D API: {detected_graphics}",
-        f"32-bit glibc: {glibc_32_compatibility}",
     ]
+    lines.extend(f"{name} ELF loader: {_wine_loader_status(loader)}" for name, loader in wine_loaders.items())
     if dxvk_compatibility:
         lines.append(f"DXVK/Vulkan compatibility: {dxvk_compatibility}")
     if graphics_executable != launch.executable:

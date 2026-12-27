@@ -2141,7 +2141,7 @@ def test_dxvk_incompatibility_reports_after_manual_stop(
     )
     monkeypatch.setattr(
         "portprotonqt.main_window.analyze_launch",
-        lambda _launch, _path: "forced report",
+        lambda _launch, _path, _loaders: "forced report",
     )
 
     window._build_compatibility_report(launch, stopped_by_user=True)
@@ -2192,6 +2192,35 @@ def test_exit_marker_does_not_become_download_progress() -> None:
     assert not window._drain_launch_output_progress()
     assert window.game_command_exit_code == 5
     assert not window.wine_download_seen
+
+
+def test_launch_report_retains_wine_diagnostics_after_cleanup(monkeypatch: MonkeyPatch) -> None:
+    window: Any = MainWindow.__new__(MainWindow)
+    window.launch_output_queue = Queue()
+    window.game_wine_environment = {}
+    window.wine_download_seen = False
+    window.game_start_exe = "/games/game.exe"
+    window.game_launch_monotonic = 1.0
+    window.game_processes = []
+    process = SimpleNamespace(stdout=[
+        "WINELOADER=/runtime/with spaces/wine\n", "WINE_LIBRARY_PATH=/runtime/lib\n",
+        "PORTPROTONQT_GAME_EXIT_CODE=1\n",
+    ])
+    threads = []
+    monkeypatch.setattr("portprotonqt.main_window.ui_config.get_crash_reports_enabled", lambda: True)
+    monkeypatch.setattr(
+        "portprotonqt.main_window.Thread",
+        lambda **kwargs: SimpleNamespace(start=lambda: threads.append(kwargs["args"])),
+    )
+
+    window._read_launch_output(process)
+    assert not window._drain_launch_output_progress()
+    window._analyze_short_launch()
+    window.game_wine_environment.clear()
+
+    launch, _stopped = threads[0]
+    assert launch.exit_code == 1
+    assert launch.wine_environment == {"WINELOADER": "/runtime/with spaces/wine"}
 
 
 def test_game_lifetime_excludes_launcher_cleanup(monkeypatch: MonkeyPatch) -> None:
@@ -2268,6 +2297,32 @@ def test_nonzero_wine_exit_reports_after_long_game(monkeypatch: MonkeyPatch) -> 
     window._build_compatibility_report(launch, stopped_by_user=True)
 
     assert reports == [("crash report", launch.executable)]
+
+def test_missing_wine_interpreter_reports_even_after_zero_exit(
+    tmp_path: Path, monkeypatch: MonkeyPatch,
+) -> None:
+    window: Any = MainWindow.__new__(MainWindow)
+    window.portproton_location = str(tmp_path)
+    window.compatibility_report_ready = SimpleNamespace(emit=MagicMock())
+    executable = tmp_path / "game.exe"
+    executable.touch()
+    interpreter = tmp_path / "ld.so"
+    environment = {"WINELOADER": str(tmp_path / "wine")}
+    launch = main_window_module.CompatibilityLaunch(str(executable), 0, 1.0, environment)
+    monkeypatch.delenv("PORTPROTONQT_COMPATIBILITY_ALWAYS_REPORT", raising=False)
+    monkeypatch.setattr(main_window_module, "has_dxvk_vulkan_incompatibility", lambda _path: False)
+    inspect = MagicMock(return_value={"Wine": str(executable), "i386 Wine": str(interpreter)})
+    monkeypatch.setattr(main_window_module, "get_wine_elf_loaders", inspect)
+    monkeypatch.setattr(main_window_module, "analyze_launch", lambda *_args: "interpreter report")
+
+    window._build_compatibility_report(launch, stopped_by_user=False)
+    inspect.assert_called_once_with(environment)
+    window.compatibility_report_ready.emit.assert_called_once_with("interpreter report", str(executable))
+
+    interpreter.touch()
+    window._build_compatibility_report(launch, stopped_by_user=False)
+    assert window.compatibility_report_ready.emit.call_count == 1
+
 
 def test_update_prefix_log_does_not_mark_wine_launch_start() -> None:
     window: Any = MainWindow.__new__(MainWindow)

@@ -1954,32 +1954,30 @@ check_dirs_and_files_in_pfx () {
         find -L "$WINEPREFIX/dosdevices" -maxdepth 1 -type l -exec rm -rf {} \; 2>/dev/null ;
 
         for drive_dir in "${MOUNT_DIRS[@]}" ; do
-            if  mountpoint -q "$drive_dir" ; then
-                if ! realpath "${WINEPREFIX}/dosdevices"/*: | grep -w "$drive_dir"$ &>/dev/null ; then
-                    drive_num=0
-                    while [[ "$drive_num" -lt "${#DRIVES[@]}" ]] ; do
-                        drive_path="${WINEPREFIX}/dosdevices/${DRIVES[$drive_num]}:"
-                        mount_point=$(df -P "$drive_dir" | awk 'NR==2 {print $1}')
-                        mount_name=$(lsblk -no pkname "$mount_point" 2>/dev/null)
-
-                        if [[ ! -L "$drive_path" ]] ; then
-                            if [[ $(<"/sys/class/block/$mount_name/removable") != "1" ]] 2>/dev/null ; then
-                                if [[ ! "$mount_point" =~ "mmc" ]] ; then
-                                    ln -sf "$drive_dir" "$drive_path"
-                                    print_info "Mounted ${drive_dir} to ${drive_path}"
-                                    break
-                                else
-                                    ((drive_num++))
-                                fi
-                            else
-                                ((drive_num++))
-                            fi
-                        else
-                            ((drive_num++))
-                        fi
-                    done
-                fi
+            mountpoint -q "$drive_dir" || continue
+            if realpath "${WINEPREFIX}/dosdevices"/*: | grep -Fx -- "$(realpath -- "$drive_dir")" >/dev/null ; then
+                continue
             fi
+            mount_point=$(df -P "$drive_dir" | awk 'NR==2 {print $1}')
+
+            for drive_letter in "${DRIVES[@]}" ; do
+                drive_path="${WINEPREFIX}/dosdevices/${drive_letter}:"
+                if [[ -e "$drive_path" || -L "$drive_path" || -e "$drive_path:" || -L "$drive_path:" ]] ; then
+                    continue
+                fi
+                # Wine matches an existing letter by its block-device link.
+                if [[ -b "$mount_point" ]] ; then
+                    ln -sT -- "$mount_point" "$drive_path:" || continue
+                    if ! ln -sT -- "$drive_dir" "$drive_path" ; then
+                        rm -- "$drive_path:"
+                        continue
+                    fi
+                else
+                    ln -sT -- "$drive_dir" "$drive_path" || continue
+                fi
+                print_info "Mounted ${drive_dir} to ${drive_path}"
+                break
+            done
         done
     }
 
