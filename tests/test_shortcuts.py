@@ -9,6 +9,7 @@ Covers:
 - Shortcut .desktop content validation
 """
 import os
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -132,6 +133,34 @@ def test_add_to_steam_for_all_accounts(
         assert shortcuts["0"]["icon"] == selected_icon
     script = (tmp_path / "steam_scripts" / "Test Game.sh").read_text()
     assert target in script
+
+
+def test_flatpak_steam_shortcut_is_written_and_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steam_home = tmp_path / ".var/app/com.valvesoftware.Steam/data/Steam"
+    shortcuts_path = steam_home / "userdata/1/config/shortcuts.vdf"
+    script_path = tmp_path / "steam_scripts/Test Game's shortcut.sh"
+    monkeypatch.setattr(steam_shortcuts, "get_steam_home", lambda: steam_home)
+    monkeypatch.setattr(steam_shortcuts, "get_portproton_location", lambda: str(tmp_path))
+    monkeypatch.setattr(steam_shortcuts, "get_last_steam_user", lambda _: {"SteamID": 76561197960265729})
+    monkeypatch.setattr(steam_shortcuts, "call_steam_api", lambda *_: None)
+
+    appid, error = steam_shortcuts._add_shortcut_via_vdf(
+        "Test Game's shortcut", str(script_path), "", shortcuts_path, steam_home,
+    )
+
+    assert appid and not error
+    entry = steam_shortcuts.safe_vdf_load(shortcuts_path)["shortcuts"]["0"]
+    assert entry["Exe"] == '"/usr/bin/flatpak-spawn"'
+    assert entry["StartDir"] == '"/usr/bin"'
+    args = shlex.split(entry["LaunchOptions"])
+    assert args[:4] == ["--host", "env", "-u", "FLATPAK_ID"]
+    assert args[-1] == str(script_path)
+
+    result, message = steam_shortcuts.remove_from_steam("Test Game's shortcut", str(tmp_path / "game.exe"))
+    assert result, message
+    assert not steam_shortcuts.safe_vdf_load(shortcuts_path)["shortcuts"]
 
 
 def test_custom_data_hash_distinguishes_same_exe_names(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from portprotonqt.steam_api import get_steam_home
+from portprotonqt.steam_api.utils import STEAM_FLATPAK_HOME_FRAGMENT, STEAM_FLATPAK_HOST_COMMAND
 
 LAUNCH_FILE_EXTENSIONS = ('.exe', '.bat', '.cmd', '.msi', '.reg', '.iso', '.mdf', '.nrg')
 PP_EXTENSIONS = ('.ppack', '.ppai')
@@ -418,6 +419,8 @@ def add_steam_compat_tool(force_install: bool = False) -> bool:
     compat_tools_dir = steam_home / "compatibilitytools.d" / "PortProtonQt"
     system_compat_dir = Path("/usr/share/steam/compatibilitytools.d/PortProtonQt")
 
+    flatpak_steam = STEAM_FLATPAK_HOME_FRAGMENT in str(steam_home)
+
     # Check if already installed in user or system directory
     if compat_tools_dir.exists():
         if not force_install:
@@ -425,7 +428,7 @@ def add_steam_compat_tool(force_install: bool = False) -> bool:
             return True
         shutil.rmtree(compat_tools_dir)
 
-    if system_compat_dir.exists() and not force_install:
+    if not flatpak_steam and not force_install and system_compat_dir.exists():
         print("PortProtonQt is already installed as a Steam compatibility tool (system-wide)")
         return True
 
@@ -462,9 +465,11 @@ def add_steam_compat_tool(force_install: bool = False) -> bool:
     portproton_script = compat_tools_dir / "portproton"
     venv_launcher = Path(sys.prefix) / "bin" / "portprotonqt"
     default_launcher = str(venv_launcher) if sys.prefix != sys.base_prefix and venv_launcher.is_file() else ""
+    host_prefix = shlex.join(STEAM_FLATPAK_HOST_COMMAND) if flatpak_steam else ""
     portproton_script.write_text(
         '#!/usr/bin/env bash\n'
         f'ppqt_registered_launcher={shlex.quote(default_launcher)}\n'
+        f'ppqt_host=({host_prefix})\n'
         '''
 # Remove Steam Runtime libraries
 unset LD_LIBRARY_PATH
@@ -490,32 +495,29 @@ fi
 ppqt_launcher="${PPQT_BIN_PATH:-}"
 if [[ -n "$PPQT_VENV_PATH" ]]; then
     source "$PPQT_VENV_PATH/.venv/bin/activate" || exit 1
-elif [[ -z "$ppqt_launcher" && -x "$ppqt_registered_launcher" ]]; then
+elif [[ -z "$ppqt_launcher" && -n "$ppqt_registered_launcher" ]] \
+    && "${ppqt_host[@]}" test -x "$ppqt_registered_launcher"; then
     ppqt_launcher="$ppqt_registered_launcher"
+fi
+
+# Use an explicit or registered launcher before the Flatpak and PATH fallbacks.
+if [[ -n "$ppqt_launcher" ]]; then
+    ppqt_command=("$ppqt_launcher")
+elif "${ppqt_host[@]}" flatpak info ru.linux_gaming.PortProtonQt >/dev/null 2>&1; then
+    ppqt_command=(flatpak run ru.linux_gaming.PortProtonQt)
+else
+    ppqt_command=(portprotonqt)
 fi
 
 if [[ "$UPDATE_CT_PPQT" != "1" ]]; then
     export UPDATE_CT_PPQT="1"
     full_command_line=("$(realpath "$0")" "$@")
-    if [[ -n "$ppqt_launcher" ]]; then
-        "$ppqt_launcher" --reinstall-steam-compat-tool
-    elif command -v flatpak >/dev/null 2>&1 && flatpak info ru.linux_gaming.PortProtonQt >/dev/null 2>&1; then
-        flatpak run ru.linux_gaming.PortProtonQt --reinstall-steam-compat-tool
-    else
-        portprotonqt --reinstall-steam-compat-tool
-    fi
+    "${ppqt_host[@]}" "${ppqt_command[@]}" --reinstall-steam-compat-tool
     exec "${full_command_line[@]}"
     exit 0
 fi
 
-# Use an explicit or registered launcher before the Flatpak and PATH fallbacks.
-if [[ -n "$ppqt_launcher" ]]; then
-    "$ppqt_launcher" --debug-level INFO -- "${launch_args[@]}"
-elif command -v flatpak >/dev/null 2>&1 && flatpak info ru.linux_gaming.PortProtonQt >/dev/null 2>&1; then
-    flatpak run ru.linux_gaming.PortProtonQt --debug-level INFO -- "${launch_args[@]}"
-else
-    portprotonqt --debug-level INFO -- "${launch_args[@]}"
-fi
+"${ppqt_host[@]}" "${ppqt_command[@]}" --debug-level INFO -- "${launch_args[@]}"
 ''')
 
     # Make script executable
@@ -611,7 +613,9 @@ def is_steam_compat_tool_installed() -> bool:
     compat_tools_dir = steam_home / "compatibilitytools.d" / "PortProtonQt"
     system_compat_dir = Path("/usr/share/steam/compatibilitytools.d/PortProtonQt")
 
-    return compat_tools_dir.exists() or system_compat_dir.exists()
+    return compat_tools_dir.exists() or (
+        STEAM_FLATPAK_HOME_FRAGMENT not in str(steam_home) and system_compat_dir.exists()
+    )
 
 
 def is_portproton_url(url: str) -> bool:
