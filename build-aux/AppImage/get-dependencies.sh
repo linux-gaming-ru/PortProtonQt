@@ -116,7 +116,7 @@ makepkg -si --noconfirm
 
 echo "Installing debloated packages..."
 echo "---------------------------------------------------------------"
-get-debloated-pkgs --add-common --prefer-nano
+get-debloated-pkgs --add-common --prefer-nano ffmpeg-mini
 
 if [ "$LOCAL_MODE" = true ]; then
     # For git version, we use portprotonqt-git

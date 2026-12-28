@@ -114,23 +114,33 @@ def test_steam_launch_fails_when_start_script_is_missing(
 
 
 @pytest.mark.parametrize("explicit_launcher", [False, True])
+@pytest.mark.parametrize("flatpak_steam", [False, True])
 def test_steam_wrapper_forwards_install_script_evaluator(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit_launcher: bool,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit_launcher: bool, flatpak_steam: bool,
 ) -> None:
-    from portprotonqt.cli import add_steam_compat_tool
+    from portprotonqt.cli import STEAM_FLATPAK_HOST_COMMAND, add_steam_compat_tool
 
-    monkeypatch.setattr("portprotonqt.cli.get_steam_home", lambda: tmp_path)
+    steam_home = tmp_path / ".var/app/com.valvesoftware.Steam/data/Steam" if flatpak_steam else tmp_path
+    if flatpak_steam:
+        spawn = tmp_path / "flatpak-spawn"
+        spawn.write_text('#!/bin/bash\n[[ "$1" == --host ]] || exit 2\nshift\nexec "$@"\n')
+        spawn.chmod(0o755)
+        monkeypatch.setattr(
+            "portprotonqt.cli.STEAM_FLATPAK_HOST_COMMAND", (str(spawn), *STEAM_FLATPAK_HOST_COMMAND[1:]),
+        )
+    monkeypatch.setattr("portprotonqt.cli.get_steam_home", lambda: steam_home)
     venv = tmp_path / "test's venv"
     launcher = venv / "bin/portprotonqt"
     launcher.parent.mkdir(parents=True)
     launcher.write_text(
-        '#!/bin/bash\nif [[ "$1" == --reinstall-steam-compat-tool ]]; then\n'
+        '#!/bin/bash\n[[ -z "$FLATPAK_ID" ]] || exit 2\n'
+        'if [[ "$1" == --reinstall-steam-compat-tool ]]; then\n'
         '    printf "reinstalled\\n"\n    exit 0\nfi\nprintf "%s\\n" "$PWD" "$@"\nexit 37\n'
     )
     launcher.chmod(0o755)
     monkeypatch.setattr(sys, "prefix", str(venv))
     assert add_steam_compat_tool(force_install=True)
-    wrapper = tmp_path / "compatibilitytools.d/PortProtonQt/portproton"
+    wrapper = steam_home / "compatibilitytools.d/PortProtonQt/portproton"
     activate = tmp_path / ".venv/bin/activate"
     activate.parent.mkdir(parents=True)
     activate.write_text(":\n")
@@ -141,6 +151,8 @@ def test_steam_wrapper_forwards_install_script_evaluator(
     vdf = "legacycompat\\evaluatorscript_1222700.vdf"
 
     env = {"PATH": os.defpath}
+    if flatpak_steam:
+        env["FLATPAK_ID"] = "com.valvesoftware.Steam"
     if explicit_launcher:
         env.update(PPQT_VENV_PATH=str(tmp_path), PPQT_BIN_PATH=str(launcher))
     result = subprocess.run(
@@ -152,6 +164,22 @@ def test_steam_wrapper_forwards_install_script_evaluator(
     assert result.stdout.splitlines() == [
         "reinstalled", str(working_dir), "--debug-level", "INFO", "--", str(evaluator), vdf,
     ]
+
+
+def test_flatpak_steam_ignores_host_system_compat_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from portprotonqt.cli import add_steam_compat_tool, is_steam_compat_tool_installed
+
+    steam_home = tmp_path / ".var/app/com.valvesoftware.Steam/data/Steam"
+    system_tool = Path("/usr/share/steam/compatibilitytools.d/PortProtonQt")
+    exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda path: path == system_tool or exists(path))
+    monkeypatch.setattr("portprotonqt.cli.get_steam_home", lambda: steam_home)
+
+    assert not is_steam_compat_tool_installed()
+    assert add_steam_compat_tool()
+    assert is_steam_compat_tool_installed()
 
 
 def test_steam_wrapper_does_not_copy_ppdb_next_to_game(

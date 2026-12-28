@@ -17,6 +17,13 @@ from portprotonqt.image_utils import COVER_IMAGE_EXTENSIONS
 
 logger = get_logger(__name__)
 
+STEAM_FLATPAK_HOME_FRAGMENT = "/.var/app/com.valvesoftware.Steam/"
+# Do not make the host launcher use Steam's Flatpak configuration directories.
+STEAM_FLATPAK_HOST_COMMAND = (
+    "/usr/bin/flatpak-spawn", "--host", "env", "-u", "FLATPAK_ID",
+    "-u", "XDG_CONFIG_HOME", "-u", "XDG_DATA_HOME", "-u", "XDG_CACHE_HOME",
+    "-u", "XDG_STATE_HOME",
+)
 STEAM_DATA_DIRS = (
     "~/.steam/steam",
     "~/snap/steam/common/.local/share/Steam",

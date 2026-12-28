@@ -33,6 +33,8 @@ from portprotonqt.config import (
     ui_config,
 )
 from portprotonqt.steam_api.utils import (
+    STEAM_FLATPAK_HOME_FRAGMENT,
+    STEAM_FLATPAK_HOST_COMMAND,
     safe_vdf_load,
     get_steam_home,
     get_last_steam_user,
@@ -292,12 +294,29 @@ def _generate_icon(exe_path: str, portproton_dir: str) -> str:
         return ""
 
 
+def _get_shortcut_command(steam_home: Path, script_path: str) -> tuple[str, str, str]:
+    """Return the shortcut executable, working directory and launch options."""
+    if STEAM_FLATPAK_HOME_FRAGMENT in str(steam_home):
+        executable, *args = STEAM_FLATPAK_HOST_COMMAND
+        return executable, os.path.dirname(executable), shlex.join([*args, script_path])
+    return script_path, os.path.dirname(script_path), ""
+
+
+def _matches_shortcut(entry: dict, game_name: str, script_path: str, steam_home: Path) -> bool:
+    """Match both current shortcuts and legacy direct-script entries."""
+    if entry.get("AppName") != game_name:
+        return False
+    executable, _, options = _get_shortcut_command(steam_home, script_path)
+    target = entry.get("Exe", "").strip('"')
+    return target == script_path or (target == executable and entry.get("LaunchOptions") == options)
+
+
 def _add_shortcut_via_vdf(
     game_name: str,
     script_path: str,
     icon_path: str,
     steam_shortcuts_path: Path,
-    user_dir: Path
+    steam_home: Path
 ) -> tuple[int | None, str]:
     """Add shortcut via shortcuts.vdf (fallback method)."""
     backup_path = f"{steam_shortcuts_path}.backup"
@@ -317,13 +336,14 @@ def _add_shortcut_via_vdf(
     else:
         aidvdf = appid
 
+    executable, start_dir, launch_options = _get_shortcut_command(steam_home, script_path)
     shortcut = {
         "appid": aidvdf,
         "AppName": game_name,
-        "Exe": f'"{script_path}"',
-        "StartDir": f'"{os.path.dirname(script_path)}"',
+        "Exe": f'"{executable}"',
+        "StartDir": f'"{start_dir}"',
         "icon": icon_path,
-        "LaunchOptions": "",
+        "LaunchOptions": launch_options,
         "IsHidden": 0,
         "AllowDesktopConfig": 1,
         "AllowOverlay": 1,
@@ -352,7 +372,7 @@ def _add_shortcut_via_vdf(
 
         shortcuts = shortcuts_data.get("shortcuts", {})
         for _key, entry in shortcuts.items():
-            if entry.get("AppName") == game_name and entry.get("Exe") == f'"{script_path}"':
+            if _matches_shortcut(entry, game_name, script_path, steam_home):
                 logger.info(f"Game '{game_name}' already exists in Steam shortcuts")
                 return None, f"Game '{game_name}' already exists in Steam"
 
@@ -514,21 +534,26 @@ def add_to_steam(
     user_dir = user_dirs[0]
     steam_shortcuts_path = user_dir / "config" / "shortcuts.vdf"
     grid_dir = user_dir / "config" / "grid"
-    os.makedirs(grid_dir, exist_ok=True)
+    try:
+        os.makedirs(grid_dir, exist_ok=True)
+    except OSError as e:
+        logger.error("Failed to create Steam grid directory %s: %s", grid_dir, e)
+        return (False, f"Cannot write to Steam configuration: {e}")
 
     appid = None
     was_api_used = False
 
     api_response = None
     if selected_account != "all":
+        executable, start_dir, launch_options = _get_shortcut_command(steam_home, script_path)
         logger.info("Attempting to add shortcut via Steam CEF API")
         api_response = call_steam_api(
             "createShortcut",
             game_name,
-            script_path,
-            str(Path(script_path).parent),
+            executable,
+            start_dir,
             icon_path,
-            ""
+            launch_options
         )
 
     if api_response and isinstance(api_response, dict) and 'id' in api_response:
@@ -540,7 +565,7 @@ def add_to_steam(
         for user_dir in user_dirs:
             steam_shortcuts_path = user_dir / "config" / "shortcuts.vdf"
             appid, error = _add_shortcut_via_vdf(
-                game_name, script_path, icon_path, steam_shortcuts_path, user_dir
+                game_name, script_path, icon_path, steam_shortcuts_path, steam_home
             )
             if error:
                 return (False, error)
@@ -647,7 +672,7 @@ def remove_from_steam(game_name: str, exec_line: str) -> tuple[bool, str]:
     index = 0
 
     for _key, entry in shortcuts.items():
-        if entry.get("AppName") == game_name and entry.get("Exe") == f'"{script_path}"':
+        if _matches_shortcut(entry, game_name, script_path, steam_home):
             appid = convert_steam_id(int(entry.get("appid")))
             logger.info(f"Found matching shortcut for '{game_name}' to remove")
             continue
