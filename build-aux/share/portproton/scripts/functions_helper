@@ -3133,6 +3133,12 @@ start_portproton () {
             fi
         fi
 
+        if [[ "$PW_USE_RUNTIME" == 0 && -d "${PW_PLUGINS_PATH}/portable/ffmpeg" ]] ; then
+            # Keep Wine's bundled codecs first; supply legacy dependencies outside Steam Runtime.
+            WINE_LIBRARY_PATH="${WINE_LIBRARY_PATH:+${WINE_LIBRARY_PATH}:}${PW_PLUGINS_PATH}/portable/ffmpeg/lib64:${PW_PLUGINS_PATH}/portable/ffmpeg/lib32"
+            export WINE_LIBRARY_PATH
+        fi
+
         create_new_dir "${PORT_WINE_TMP_PATH}/gstreamer_tmp"
         export WINE_GST_REGISTRY_DIR="${PORT_WINE_TMP_PATH}/gstreamer_tmp"
 
