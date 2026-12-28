@@ -89,6 +89,7 @@ rm -rf \
 	"$PYTHON_SITE"/Cython \
 	"$PYTHON_SITE"/cython.py \
 	"$PYTHON_SITE"/mesonbuild \
+	"$PYTHON_SITE"/numpy \
 	"$PYTHON_SITE"/pygments \
 	"$PYTHON_SITE"/pyximport \
 	"$PYTHON_SITE"/setuptools \
@@ -96,6 +97,7 @@ rm -rf \
 	"$PYTHON_SITE"/wheel \
 	"$PYTHON_SITE"/cython-*.dist-info \
 	"$PYTHON_SITE"/meson-*.dist-info \
+	"$PYTHON_SITE"/numpy-*.dist-info \
 	"$PYTHON_SITE"/pygments-*.dist-info \
 	"$PYTHON_SITE"/setuptools-*.dist-info \
 	"$PYTHON_SITE"/vapoursynth-*.dist-info \
@@ -112,6 +114,26 @@ for module in "$PYSIDE_DIR"/Qt*.so; do
 	rm -f "$module"
 done
 rm -rf "$PYSIDE_DIR"/QtAsyncio
+
+# Keep every Babel locale, but only the data used by the app's formatters.
+python3 -I - "$PYTHON_SITE/babel/locale-data" <<'PY'
+import pickle
+import sys
+from pathlib import Path
+
+locale_dir = Path(sys.argv[1])
+if not (locale_dir / "root.dat").is_file():
+    raise FileNotFoundError(locale_dir / "root.dat")
+
+fields = {
+    "date_fields", "decimal_formats", "default_numbering_system", "months",
+    "number_symbols", "plural_form", "unit_patterns",
+}
+for path in locale_dir.glob("*.dat"):
+    with path.open("rb") as source:
+        data = pickle.load(source)
+    path.write_bytes(pickle.dumps({key: data[key] for key in fields if key in data}, protocol=4))
+PY
 
 # Turn AppDir into AppImage
 quick-sharun --make-appimage
