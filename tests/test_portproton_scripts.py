@@ -801,6 +801,51 @@ unpack archive.7z "$2" silent
     assert (result.returncode, result.stdout) == (int(expected == 'missing'), expected)
 
 
+@mark.parametrize(('plugin_override', 'generic_path'), [
+    (None, None),
+    ('', None),
+    ('/custom/gstreamer-1.0', '/app/lib/gstreamer-1.0'),
+    (None, '/app/lib/gstreamer-1.0:/usr/lib/extensions/gstreamer-1.0'),
+    (None, ''),
+])
+def test_system_gstreamer_prefers_system_libs(
+    tmp_path: Path, plugin_override: str | None, generic_path: str | None,
+) -> None:
+    wine = tmp_path / 'wine'
+    wine_lib = wine / 'lib/x86_64-linux-gnu'
+    wine_plugins = wine_lib / 'gstreamer-1.0'
+    wine_plugins.mkdir(parents=True)
+    debug_plugin = wine_plugins / 'libgstdebug.so'
+    debug_plugin.touch()
+    (wine_plugins / 'libgstlibav.so').touch()
+    system_lib = tmp_path / 'system'
+    system_plugins = system_lib / 'gstreamer-1.0'
+    system_plugins.mkdir(parents=True)
+    (system_lib / 'libgstreamer-1.0.so.0').touch()
+    portable_lib = tmp_path / 'portable'
+    env = {'PATH': os.defpath, 'HOME': str(tmp_path), 'PW_TMPFS_PATH': str(tmp_path),
+           'WINEDIR': str(wine), 'PW_LD_LIBRARY_PATH': str(portable_lib)}
+    if plugin_override is not None:
+        env['GST_PLUGIN_SYSTEM_PATH_1_0'] = plugin_override
+    if generic_path is not None:
+        env['GST_PLUGIN_SYSTEM_PATH'] = generic_path
+    result = subprocess.run(
+        ['bash', '-c', 'source "$1"; pw_use_system_gstreamer "$2"; '
+         'printf "%s\\n" "$PW_LD_LIBRARY_PATH" "$GST_PLUGIN_SYSTEM_PATH_1_0"',
+         'bash', 'build-aux/share/portproton/scripts/functions_helper', str(system_lib)],
+        env=env, capture_output=True, text=True, check=True,
+    )
+    compat = tmp_path / 'gst-compat/lib/x86_64-linux-gnu'
+    expected_plugins = plugin_override
+    if expected_plugins is None:
+        base = str(system_plugins) if generic_path is None else generic_path
+        expected_plugins = f'{base}:{compat}' if base else ''
+    assert result.stdout.splitlines() == [f'{system_lib}:{portable_lib}', expected_plugins]
+    if plugin_override is None and expected_plugins:
+        assert list(compat.iterdir()) == [compat / 'libgstdebug.so']
+        assert (compat / 'libgstdebug.so').resolve() == debug_plugin
+
+
 def test_arm64_skips_lsfg_plugin(tmp_path: Path) -> None:
     script = r'''
 source "$1"

@@ -3010,6 +3010,36 @@ pw_enable_gamemode_basic () {
     return 0
 }
 
+pw_use_system_gstreamer () {
+    local libdir system_libs="" system_plugins="" compat_dir
+    local wine_lib plugin_dir
+    for libdir in "$@" ; do
+        [[ -f "$libdir/libgstreamer-1.0.so.0" ]] || continue
+        system_libs+="${system_libs:+:}$libdir"
+        if [[ -d "$libdir/gstreamer-1.0" ]] ; then
+            system_plugins+="${system_plugins:+:}$libdir/gstreamer-1.0"
+        fi
+    done
+    [[ -n "$system_libs" ]] || return 0
+    export PW_LD_LIBRARY_PATH="${system_libs}${PW_LD_LIBRARY_PATH:+:$PW_LD_LIBRARY_PATH}"
+    if [[ -v GST_PLUGIN_SYSTEM_PATH_1_0 ]] ; then
+        return 0
+    fi
+    system_plugins="${GST_PLUGIN_SYSTEM_PATH-$system_plugins}"
+    export GST_PLUGIN_SYSTEM_PATH_1_0="$system_plugins"
+    [[ -n "$system_plugins" ]] || return 0
+    compat_dir="${PW_TMPFS_PATH}/gst-compat"
+    # Some system builds omit capssetter; use only Wine's debug plugin, not its decoders.
+    for wine_lib in lib64 lib lib/x86_64-linux-gnu lib/i386-linux-gnu lib/aarch64-linux-gnu ; do
+        [[ -f "$WINEDIR/$wine_lib/gstreamer-1.0/libgstdebug.so" ]] || continue
+        plugin_dir="$compat_dir/$wine_lib"
+        if mkdir -p -- "$plugin_dir" \
+        && ln -sfn -- "$WINEDIR/$wine_lib/gstreamer-1.0/libgstdebug.so" "$plugin_dir/libgstdebug.so" ; then
+            GST_PLUGIN_SYSTEM_PATH_1_0+=":$plugin_dir"
+        fi
+    done
+}
+
 start_portproton () {
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
         if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
@@ -3125,18 +3155,15 @@ start_portproton () {
     pw_init_runtime
 
     if [[ "${PW_USE_GSTREAMER}" == "1" ]] ; then
-        if ! check_flatpak ; then
+        if [[ "$PW_USE_RUNTIME" == 0 ]] ; then
+            pw_use_system_gstreamer /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib32 \
+                /usr/lib/i386-linux-gnu /usr/lib/aarch64-linux-gnu /usr/lib
+        else
             if [[ -d "${WINEDIR}/lib64/gstreamer-1.0" ]]
             then export GST_PLUGIN_SYSTEM_PATH_1_0="${WINEDIR}/lib64/gstreamer-1.0:${WINEDIR}/lib/gstreamer-1.0"
             elif  [[ -d "${WINEDIR}/lib/x86_64-linux-gnu/gstreamer-1.0" ]]
             then export GST_PLUGIN_SYSTEM_PATH_1_0="${WINEDIR}/lib/x86_64-linux-gnu/gstreamer-1.0:${WINEDIR}/lib/i386-linux-gnu/gstreamer-1.0"
             fi
-        fi
-
-        if [[ "$PW_USE_RUNTIME" == 0 && -d "${PW_PLUGINS_PATH}/portable/ffmpeg" ]] ; then
-            # Keep Wine's bundled codecs first; supply legacy dependencies outside Steam Runtime.
-            WINE_LIBRARY_PATH="${WINE_LIBRARY_PATH:+${WINE_LIBRARY_PATH}:}${PW_PLUGINS_PATH}/portable/ffmpeg/lib64:${PW_PLUGINS_PATH}/portable/ffmpeg/lib32"
-            export WINE_LIBRARY_PATH
         fi
 
         create_new_dir "${PORT_WINE_TMP_PATH}/gstreamer_tmp"
