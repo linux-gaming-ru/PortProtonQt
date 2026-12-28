@@ -1,4 +1,5 @@
 """Tests for the bundled PortProton shell scripts."""
+import ctypes
 import os
 import shutil
 import subprocess
@@ -832,10 +833,46 @@ def test_gstreamer_registry(tmp_path: Path, available: bool) -> None:
     gst = Mock()
     gst.gst_plugin_get_filename.return_value = os.fsencode(core)
     gst.gst_element_factory_find.return_value = 123 if available else None
+    gst.gst_registry_get_feature_list_by_plugin.return_value = None
     with patch('ctypes.CDLL', return_value=gst):
-        assert probe_gstreamer() == (str(core), available)
+        assert probe_gstreamer() == (str(core), available, '')
     gst.gst_element_factory_find.assert_called_once_with(b'capssetter')
     assert gst.gst_object_unref.call_count == 1 + int(available)
+
+
+def test_gstreamer_skips_only_va_decoders() -> None:
+    from portprotonqt.scripts_utils.gstreamer import _GList, _va_decoder_ranks
+
+    gst = Mock()
+    names = [ctypes.create_string_buffer(name) for name in (b'vah264dec', b'vapostproc', b'vah265enc', b'vavp9dec')]
+    nodes = [_GList(ctypes.addressof(name), None, None) for name in names]
+    for index, node in enumerate(nodes[:-1]):
+        node.next = ctypes.addressof(nodes[index + 1])
+    gst.gst_registry_get_feature_list_by_plugin.return_value = ctypes.addressof(nodes[0])
+    gst.gst_object_get_name.side_effect = [node.data for node in nodes]
+    assert _va_decoder_ranks(gst, 1) == 'vah264dec:NONE,vavp9dec:NONE'
+    gst.gst_registry_get_feature_list_by_plugin.assert_called_once_with(1, b'va')
+    gst.gst_plugin_feature_list_free.assert_called_once_with(ctypes.addressof(nodes[0]))
+    assert gst.g_free.call_count == len(names)
+
+
+@mark.parametrize('ranks', ['', 'vah264dec:NONE'])
+def test_gstreamer_preserves_user_ranks(tmp_path: Path, ranks: str) -> None:
+    core = tmp_path / 'libgstcoreelements.so'
+    core.touch()
+    script = r'''
+source "$1"
+python_module() { printf '1\t%s\t%s\n' "$CORE" "$RANKS"; }
+pw_use_system_gstreamer
+printenv GST_PLUGIN_FEATURE_RANK
+'''
+    user = 'vah264dec:MAX,other:PRIMARY'
+    result = subprocess.run(
+        ['bash', '-c', script, 'bash', 'build-aux/share/portproton/scripts/functions_helper'],
+        env={'PATH': os.defpath, 'HOME': str(tmp_path), 'CORE': str(core), 'RANKS': ranks,
+             'GST_PLUGIN_FEATURE_RANK': user}, capture_output=True, text=True, check=True,
+    )
+    assert result.stdout.strip() == (f'{ranks},{user}' if ranks else user)
 
 
 def test_gstreamer_unavailable() -> None:

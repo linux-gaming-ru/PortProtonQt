@@ -3011,9 +3011,14 @@ pw_enable_gamemode_basic () {
 }
 
 pw_use_system_gstreamer () {
-    local core plugins has_capssetter
-    IFS=$'\t' read -r has_capssetter core < <(python_module gstreamer) || return 0
+    local core plugins has_capssetter va_ranks
+    IFS=$'\t' read -r has_capssetter core va_ranks < <(python_module gstreamer) || return 0
     [[ -f "$core" ]] || return 0
+    # GRAVEN shows green frames with vah264dec on Intel Ivy Bridge under Wine.
+    # ValveSoftware/Proton@85e2b875 builds gst-plugins-bad without VA decoders.
+    if [[ -n "$va_ranks" ]] ; then
+        export GST_PLUGIN_FEATURE_RANK="${va_ranks}${GST_PLUGIN_FEATURE_RANK:+,$GST_PLUGIN_FEATURE_RANK}"
+    fi
     plugins="${core%/*}"
     export GST_PLUGIN_SYSTEM_PATH_1_0="${GST_PLUGIN_SYSTEM_PATH_1_0-${GST_PLUGIN_SYSTEM_PATH-$plugins}}"
     export PW_LD_LIBRARY_PATH="${plugins%/*}${PW_LD_LIBRARY_PATH:+:$PW_LD_LIBRARY_PATH}"
