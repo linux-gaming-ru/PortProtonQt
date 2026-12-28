@@ -222,6 +222,7 @@ install_data(
    'scripts_utils/easyterm.py',
    'scripts_utils/exe_metadata.py',
    'scripts_utils/graphics_detector.py',
+   'scripts_utils/gstreamer.py',
    'scripts_utils/idle_inhibit.py',
    'scripts_utils/json_tools.py',
    'scripts_utils/mount_points.py',
