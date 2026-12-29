@@ -1,8 +1,10 @@
 """Tests for the bundled PortProton shell scripts."""
+import ctypes
 import os
 import shutil
 import subprocess
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from pytest import mark, skip
 
@@ -799,6 +801,146 @@ unpack archive.7z "$2" silent
         capture_output=True, text=True, check=False, env={'PATH': os.defpath, 'HOME': str(tmp_path)},
     )
     assert (result.returncode, result.stdout) == (int(expected == 'missing'), expected)
+
+
+@mark.parametrize('logging', ['0', '1'])
+def test_idle_inhibit_keeps_host_libraries(tmp_path: Path, logging: str) -> None:
+    (tmp_path / 'inhibit').write_text('echo "$LD_LIBRARY_PATH" > host-libs\nexec "$@"\n')
+    (tmp_path / 'wine').write_text('echo "$LD_LIBRARY_PATH" > game-libs\n')
+    script = r'''
+source "$1"
+PATH_TO_GAME="$HOME" PW_EXE_FILE="$HOME/game.exe" PW_LOG_FILE="$HOME/game.log"
+PW_INHIBIT_SLR="bash inhibit" WINELOADER=bash
+PW_LD_LIBRARY_PATH=/system:/portable WINE_LIBRARY_PATH=/wine
+wait_wineserver() { return 0; }
+pw_run wine
+'''
+    subprocess.run(
+        ['bash', '-c', script, 'bash', 'build-aux/share/portproton/scripts/functions_helper'],
+        env={'PATH': os.defpath, 'HOME': str(tmp_path), 'PW_TMPFS_PATH': str(tmp_path),
+             'PW_LOG': logging, 'LD_LIBRARY_PATH': '/host'},
+        capture_output=True, check=True,
+    )
+    assert (tmp_path / 'host-libs').read_text().strip() == '/host'
+    assert (tmp_path / 'game-libs').read_text().strip() == '/system:/portable:/wine'
+
+
+@mark.parametrize('available', [True, False])
+def test_gstreamer_registry(tmp_path: Path, available: bool) -> None:
+    from portprotonqt.scripts_utils.gstreamer import probe_gstreamer
+
+    core = tmp_path / 'libgstcoreelements.so'
+    gst = Mock()
+    gst.gst_plugin_get_filename.return_value = os.fsencode(core)
+    gst.gst_element_factory_find.return_value = 123 if available else None
+    gst.gst_registry_get_feature_list_by_plugin.return_value = None
+    with patch('ctypes.CDLL', return_value=gst):
+        assert probe_gstreamer() == (str(core), available, '')
+    gst.gst_element_factory_find.assert_called_once_with(b'capssetter')
+    assert gst.gst_object_unref.call_count == 1 + int(available)
+
+
+def test_gstreamer_skips_only_va_decoders() -> None:
+    from portprotonqt.scripts_utils.gstreamer import _GList, _va_decoder_ranks
+
+    gst = Mock()
+    names = [ctypes.create_string_buffer(name) for name in (b'vah264dec', b'vapostproc', b'vah265enc', b'vavp9dec')]
+    nodes = [_GList(ctypes.addressof(name), None, None) for name in names]
+    for index, node in enumerate(nodes[:-1]):
+        node.next = ctypes.addressof(nodes[index + 1])
+    gst.gst_registry_get_feature_list_by_plugin.return_value = ctypes.addressof(nodes[0])
+    gst.gst_object_get_name.side_effect = [node.data for node in nodes]
+    assert _va_decoder_ranks(gst, 1) == 'vah264dec:NONE,vavp9dec:NONE'
+    gst.gst_registry_get_feature_list_by_plugin.assert_called_once_with(1, b'va')
+    gst.gst_plugin_feature_list_free.assert_called_once_with(ctypes.addressof(nodes[0]))
+    assert gst.g_free.call_count == len(names)
+
+
+@mark.parametrize('ranks', ['', 'vah264dec:NONE'])
+def test_gstreamer_preserves_user_ranks(tmp_path: Path, ranks: str) -> None:
+    core = tmp_path / 'libgstcoreelements.so'
+    core.touch()
+    script = r'''
+source "$1"
+python_module() { printf '1\t%s\t%s\n' "$CORE" "$RANKS"; }
+pw_use_system_gstreamer
+printenv GST_PLUGIN_FEATURE_RANK
+'''
+    user = 'vah264dec:MAX,other:PRIMARY'
+    result = subprocess.run(
+        ['bash', '-c', script, 'bash', 'build-aux/share/portproton/scripts/functions_helper'],
+        env={'PATH': os.defpath, 'HOME': str(tmp_path), 'CORE': str(core), 'RANKS': ranks,
+             'GST_PLUGIN_FEATURE_RANK': user}, capture_output=True, text=True, check=True,
+    )
+    assert result.stdout.strip() == (f'{ranks},{user}' if ranks else user)
+
+
+def test_gstreamer_unavailable() -> None:
+    from portprotonqt.scripts_utils.gstreamer import probe_gstreamer
+
+    with patch('ctypes.CDLL', side_effect=OSError('missing library')):
+        assert probe_gstreamer() is None
+    gst = Mock()
+    gst.gst_registry_find_plugin.return_value = None
+    with patch('ctypes.CDLL', return_value=gst):
+        assert probe_gstreamer() is None
+    gst.gst_element_factory_find.assert_not_called()
+
+
+@mark.parametrize(('plugin_override', 'generic_path'), [
+    (None, None),
+    ('', None),
+    ('/custom/gstreamer-1.0', '/app/lib/gstreamer-1.0'),
+    (None, '/app/lib/gstreamer-1.0:/usr/lib/extensions/gstreamer-1.0'),
+    (None, ''),
+])
+@mark.parametrize('has_capssetter', [True, False])
+def test_gstreamer_capssetter_fallback(
+    tmp_path: Path, plugin_override: str | None, generic_path: str | None, has_capssetter: bool,
+) -> None:
+    wine = tmp_path / 'wine'
+    wine_plugins = wine / 'lib/x86_64-linux-gnu/gstreamer-1.0'
+    wine_plugins.mkdir(parents=True)
+    debug_plugin = wine_plugins / 'libgstdebug.so'
+    debug_plugin.touch()
+    (wine_plugins / 'libgstlibav.so').touch()
+    system = tmp_path / 'system lib' / 'gstreamer-1.0'
+    system.mkdir(parents=True)
+    core = system / 'libgstcoreelements.so'
+    core.touch()
+    env = {'PATH': os.defpath, 'HOME': str(tmp_path), 'PW_TMPFS_PATH': str(tmp_path),
+           'WINEDIR': str(wine), 'GST_PLUGIN_PATH': '/custom', 'AVAILABLE': str(int(has_capssetter)),
+           'CORE': str(core)}
+    if plugin_override is not None:
+        env['GST_PLUGIN_SYSTEM_PATH_1_0'] = plugin_override
+    if generic_path is not None:
+        env['GST_PLUGIN_SYSTEM_PATH'] = generic_path
+    script = r'''
+source "$1"
+python_module() { [[ $1 == gstreamer ]] && printf '%s\t%s\n' "$AVAILABLE" "$CORE"; }
+PW_LD_LIBRARY_PATH=/portable
+pw_use_system_gstreamer
+printf '%s\n' "$GST_PLUGIN_SYSTEM_PATH_1_0" "${GST_PLUGIN_PATH_1_0-unset}"
+PATH_TO_GAME="$HOME" PW_EXE_FILE="$HOME/game.exe" PW_LOG_FILE="$HOME/game.log"
+WINE_LIBRARY_PATH="$WINEDIR/lib" WINELOADER=printenv
+wait_wineserver() { return 0; }
+pw_run LD_LIBRARY_PATH | grep '^/'
+'''
+    result = subprocess.run(
+        ['bash', '-c', script, 'bash', 'build-aux/share/portproton/scripts/functions_helper'],
+        env=env, capture_output=True, text=True, check=True,
+    )
+    system_path, plugins, libs = result.stdout.splitlines()
+    assert system_path == env.get('GST_PLUGIN_SYSTEM_PATH_1_0', env.get('GST_PLUGIN_SYSTEM_PATH', str(system)))
+    assert libs == f'{system.parent}:/portable:{wine}/lib'
+    compat = tmp_path / 'gst-compat/x86_64-linux-gnu'
+    if has_capssetter or plugin_override == '' or generic_path == '':
+        assert plugins == 'unset'
+        assert not compat.exists()
+    else:
+        assert plugins == f'/custom:{compat}'
+        assert list(compat.iterdir()) == [compat / 'libgstdebug.so']
+        assert (compat / 'libgstdebug.so').resolve() == debug_plugin
 
 
 def test_arm64_skips_lsfg_plugin(tmp_path: Path) -> None:

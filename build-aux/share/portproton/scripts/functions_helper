@@ -3010,6 +3010,33 @@ pw_enable_gamemode_basic () {
     return 0
 }
 
+pw_use_system_gstreamer () {
+    local core plugins has_capssetter va_ranks
+    IFS=$'\t' read -r has_capssetter core va_ranks < <(python_module gstreamer) || return 0
+    [[ -f "$core" ]] || return 0
+    # GRAVEN shows green frames with vah264dec on Intel Ivy Bridge under Wine.
+    # ValveSoftware/Proton@85e2b875 builds gst-plugins-bad without VA decoders.
+    if [[ -n "$va_ranks" ]] ; then
+        export GST_PLUGIN_FEATURE_RANK="${va_ranks}${GST_PLUGIN_FEATURE_RANK:+,$GST_PLUGIN_FEATURE_RANK}"
+    fi
+    plugins="${core%/*}"
+    export GST_PLUGIN_SYSTEM_PATH_1_0="${GST_PLUGIN_SYSTEM_PATH_1_0-${GST_PLUGIN_SYSTEM_PATH-$plugins}}"
+    export PW_LD_LIBRARY_PATH="${plugins%/*}${PW_LD_LIBRARY_PATH:+:$PW_LD_LIBRARY_PATH}"
+    [[ "$has_capssetter" == 0 && -n "$GST_PLUGIN_SYSTEM_PATH_1_0" ]] || return 0
+
+    # Load only Wine's debug plugin, leaving system decoder discovery intact.
+    local wine_lib plugin_dir paths="${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH:-}}"
+    for wine_lib in "$WINEDIR/lib" "$WINEDIR/lib64" "$WINEDIR"/lib/*-linux-gnu ; do
+        [[ -f "$wine_lib/gstreamer-1.0/libgstdebug.so" ]] || continue
+        plugin_dir="$PW_TMPFS_PATH/gst-compat/${wine_lib##*/}"
+        if mkdir -p -- "$plugin_dir" \
+        && ln -sfn -- "$wine_lib/gstreamer-1.0/libgstdebug.so" "$plugin_dir/" ; then
+            paths+="${paths:+:}$plugin_dir"
+            export GST_PLUGIN_PATH_1_0="$paths"
+        fi
+    done
+}
+
 start_portproton () {
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
         if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
@@ -3125,7 +3152,9 @@ start_portproton () {
     pw_init_runtime
 
     if [[ "${PW_USE_GSTREAMER}" == "1" ]] ; then
-        if ! check_flatpak ; then
+        if [[ "$PW_USE_RUNTIME" == 0 ]] ; then
+            pw_use_system_gstreamer
+        else
             if [[ -d "${WINEDIR}/lib64/gstreamer-1.0" ]]
             then export GST_PLUGIN_SYSTEM_PATH_1_0="${WINEDIR}/lib64/gstreamer-1.0:${WINEDIR}/lib/gstreamer-1.0"
             elif  [[ -d "${WINEDIR}/lib/x86_64-linux-gnu/gstreamer-1.0" ]]
@@ -4392,6 +4421,7 @@ pw_run () {
             echo ""
             print_info "Log WINE:"
             pw_launch_wrapper \
+            ${PW_INHIBIT_SLR} \
             env FAKE_VAR= \
             LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}" \
             LD_PRELOAD="${PW_LD_PRELOAD}" \
@@ -4401,7 +4431,6 @@ pw_run () {
             ${PW_RUN_GAMESCOPE} \
             ${PW_GAMEMODERUN_SLR} \
             ${PW_ADD_VAR_SLR} \
-            ${PW_INHIBIT_SLR} \
             ${PW_TASKSET_SLR} \
             "${WINELOADER}" "$@" "${launch_arguments[@]}" &>>"${PW_LOG_FILE}"
             pw_game_exit_code=$?
@@ -4413,6 +4442,7 @@ pw_run () {
             echo "Log WINE:" > "${PW_LOG_FILE}"
             print_info "Log WINE:"
             pw_launch_wrapper \
+            ${PW_INHIBIT_SLR} \
             env FAKE_VAR= \
             LD_LIBRARY_PATH="${PW_LD_LIBRARY_PATH}" \
             LD_PRELOAD="${PW_LD_PRELOAD}" \
@@ -4422,7 +4452,6 @@ pw_run () {
             ${PW_RUN_GAMESCOPE} \
             ${PW_GAMEMODERUN_SLR} \
             ${PW_ADD_VAR_SLR} \
-            ${PW_INHIBIT_SLR} \
             ${PW_TASKSET_SLR} \
             "${WINELOADER}" "$@" "${launch_arguments[@]}"
             pw_game_exit_code=$?
