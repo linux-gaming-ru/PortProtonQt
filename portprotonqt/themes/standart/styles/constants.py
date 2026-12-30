@@ -48,6 +48,7 @@ GAME_CARD_LIST = {
     "border_radius": 18,
 }
 autoinstallColumnStretches = (4, 2, 2)
+LIBRARY_LAYOUT_MODE = "grid"
 GAME_CARD_GRID = {
     "extra_margin": 20,
     "spacing": 5,

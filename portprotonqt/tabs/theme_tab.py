@@ -1,12 +1,12 @@
 import os
 import re
-import time
 from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
 
-from PySide6.QtCore import QFileSystemWatcher, QTimer, Qt
+from PySide6.QtCore import QElapsedTimer, QFileSystemWatcher, QTimer, Qt
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QApplication,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -28,7 +28,8 @@ from portprotonqt.theme_manager import _find_theme_folder, _get_theme_resource_c
 from portprotonqt.tray_manager import restart_application_process
 
 logger = get_logger(__name__)
-THEME_STYLE_BATCH_SIZE = 24
+THEME_STYLE_BATCH_BUDGET_MS = 4
+THEME_STYLE_FIRST_BATCH_DELAY_MS = 16
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QMainWindow
@@ -360,8 +361,15 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
         theme_module = self.theme_manager.apply_theme(theme_name)
         if not theme_module:
             return
+        if theme_module is old_theme and theme_name == self.current_theme_name:
+            return
         widgets = [self, *self.findChildren(QWidget)]
+        # A rapid switch can supersede a hidden widget's pending style before Qt applies it.
+        pending_styles = {
+            widget: style for widget, style, _ in getattr(self, "_pending_theme_updates", ())
+        }
         widget_styles = {widget.styleSheet() for widget in widgets}
+        widget_styles.update(pending_styles.values())
         combined_styles = "".join(widget_styles)
         style_icon_paths = {
             path: icon_name
@@ -387,10 +395,6 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
         self.setUpdatesEnabled(False)
         try:
             style_cache: dict[str, str] = {}
-            style_updates = 0
-            refresh_time = 0.0
-            stylesheet_time = 0.0
-            slow_updates: list[tuple[float, str]] = []
             deferred_updates: list[
                 tuple[QWidget, str, Callable[[object], object] | None]
             ] = []
@@ -402,29 +406,21 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
                 refresh_theme = getattr(widget, "refresh_theme", None)
                 visible = widget is self or widget.isVisible()
                 if callable(refresh_theme) and visible:
-                    refresh_started = time.perf_counter()
                     refresh_theme(theme_module)
-                    refresh_time += time.perf_counter() - refresh_started
                 style = widget.styleSheet()
                 named_style = self._get_named_theme_style(widget, theme_module)
                 if isinstance(named_style, str):
                     new_style = named_style
-                elif style in style_cache:
-                    new_style = style_cache[style]
                 else:
-                    new_style = replace_style(style)
-                    style_cache[style] = new_style
+                    source = pending_styles.get(widget, style) if pending_styles else style
+                    if source not in style_cache:
+                        style_cache[source] = replace_style(source)
+                    new_style = style_cache[source]
                 if not visible:
-                    deferred_updates.append((widget, new_style, refresh_theme))
+                    if callable(refresh_theme) or new_style != style:
+                        deferred_updates.append((widget, new_style, refresh_theme))
                 elif new_style != style:
-                    stylesheet_started = time.perf_counter()
-                    widget.setStyleSheet(new_style)
-                    update_time = time.perf_counter() - stylesheet_started
-                    stylesheet_time += update_time
-                    if update_time >= 0.005:
-                        widget_name = widget.objectName() or type(widget).__name__
-                        slow_updates.append((update_time, widget_name))
-                    style_updates += 1
+                    self._set_widget_theme_style(widget, new_style)
             self._update_theme_components(theme_module, theme_name)
             if old_qicons or old_icon_paths:
                 self._refresh_theme_icons(theme_name, old_qicons, old_icon_paths)
@@ -436,16 +432,36 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
             self._theme_change_in_progress = False
         generation = getattr(self, "_theme_update_generation", 0) + 1
         self._theme_update_generation = generation
+        self._pending_theme_updates = deferred_updates
+        self.updateControlHints("force")
+        if hasattr(self, "themeFileWatcher"):
+            self._watch_active_theme_files()
         if deferred_updates:
+            # Give the visible window a chance to paint before updating hidden widgets.
             QTimer.singleShot(
-                0,
+                THEME_STYLE_FIRST_BATCH_DELAY_MS,
                 lambda: self._apply_deferred_theme_updates(
                     deferred_updates, theme_module, generation
                 ),
             )
-        self.updateControlHints("force")
-        if hasattr(self, "themeFileWatcher"):
-            self._watch_active_theme_files()
+
+    def _set_widget_theme_style(self, widget: QWidget, style: str) -> None:
+        app = QApplication.instance()
+        if (
+            not isinstance(app, QApplication)
+            or not hasattr(self, "input_manager")
+            or app.activeWindow() not in (None, self)
+        ):
+            widget.setStyleSheet(style)
+            return
+        # QSS propagates synchronous palette/font events through the entire subtree.
+        app.removeEventFilter(self.input_manager)
+        app.removeEventFilter(self)
+        try:
+            widget.setStyleSheet(style)
+        finally:
+            app.installEventFilter(self)
+            app.installEventFilter(self.input_manager)
 
     def _apply_deferred_theme_updates(
         self,
@@ -455,15 +471,20 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
     ) -> None:
         if generation != getattr(self, "_theme_update_generation", 0):
             return
-        batch = updates[:THEME_STYLE_BATCH_SIZE]
-        del updates[:THEME_STYLE_BATCH_SIZE]
-        for widget, new_style, refresh_theme in batch:
+        timer = QElapsedTimer()
+        timer.start()
+        processed = 0
+        for widget, new_style, refresh_theme in updates:
+            processed += 1
             if not isValid(widget):
                 continue
             if callable(refresh_theme):
                 refresh_theme(theme)
             if new_style != widget.styleSheet():
-                widget.setStyleSheet(new_style)
+                self._set_widget_theme_style(widget, new_style)
+            if timer.elapsed() >= THEME_STYLE_BATCH_BUDGET_MS:
+                break
+        del updates[:processed]
         if updates:
             QTimer.singleShot(
                 0,
@@ -512,11 +533,14 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
         replacement_map = {old: new for old, new in replacements if old}
         if not replacement_map:
             return lambda style: style
+        if styles is not None:
+            styles = styles.difference(replacement_map)
+            if not styles:
+                return lambda style: replacement_map.get(style, style)
         partial_values = [
             old_value
             for old_value in replacement_map
-            if styles is None
-            or any(old_value in style and old_value != style for style in styles)
+            if styles is None or any(old_value in style for style in styles)
         ]
         if not partial_values:
             return lambda style: replacement_map.get(style, style)
@@ -545,17 +569,20 @@ class MainWindowThemeTabMixin(ThemeStoreMixin, _MainWindowTypingBase):
 
     def _update_theme_components(self, theme_module: object, theme_name: str) -> None:
         for component in vars(self).values():
+            # Probing the theme wrapper itself would lazily load its parent.
+            if component is theme_module:
+                continue
             if hasattr(component, "theme"):
                 component.theme = theme_module
             if hasattr(component, "current_theme_name"):
                 component.current_theme_name = theme_name
         control_hints = getattr(self, "controlHintsWidget", None)
         hint_bar_style = getattr(theme_module, "HINT_BAR_STYLE", "")
-        if isinstance(control_hints, QWidget):
+        if isinstance(control_hints, QWidget) and control_hints.styleSheet() != hint_bar_style:
             control_hints.setStyleSheet(hint_bar_style)
         hints_label_style = getattr(theme_module, "HINTS_LABEL_STYLE", "")
         for label in getattr(self, "hintTextLabels", ()):
-            if isinstance(label, QWidget):
+            if isinstance(label, QWidget) and label.styleSheet() != hints_label_style:
                 label.setStyleSheet(hints_label_style)
         tray_manager = getattr(self, "tray_manager", None)
         if tray_manager is not None:

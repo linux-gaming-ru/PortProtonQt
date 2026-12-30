@@ -8,7 +8,7 @@ from queue import Queue
 import threading
 from types import MethodType, SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import psutil
 from pytest import MonkeyPatch, fixture, mark, raises
@@ -890,6 +890,41 @@ def test_tray_theme_switch_applies_theme_without_restart(
     restart.assert_not_called()
 
 
+def test_theme_carousel_reuses_scaled_images_on_resize(monkeypatch: MonkeyPatch) -> None:
+    from portprotonqt.image_utils import ImageCarousel
+
+    _application = QApplication.instance() or QApplication([])
+    monkeypatch.setattr("portprotonqt.image_utils.get_device_pixel_ratio", lambda: 1.0)
+    image = QPixmap(80, 40)
+    image.fill(Qt.GlobalColor.red)
+    carousel = ImageCarousel([(image, "first")], theme=SimpleNamespace())
+    carousel.show()
+    try:
+        item = carousel.image_items[0]
+        key = item.pixmap().cacheKey()
+        carousel.resize(carousel.width() + 50, carousel.height())
+        assert carousel.image_items[0] is item
+        assert item.pixmap().cacheKey() == key
+        assert carousel.nextArrow.x() > carousel.prevArrow.x()
+
+        monkeypatch.setattr("portprotonqt.image_utils.get_device_pixel_ratio", lambda: 2.0)
+        carousel.resize(carousel.width() + 50, carousel.height())
+        scaled = carousel.image_items[0].pixmap()
+        assert scaled.devicePixelRatio() == 2.0
+        assert scaled.height() == carousel.max_height * 2
+
+        carousel.max_height //= 2
+        carousel.resize(carousel.width() + 50, carousel.height())
+        assert carousel.image_items[0].pixmap().height() == carousel.max_height * 2
+        image.fill(Qt.GlobalColor.blue)
+        carousel.update_images([(image, "second")])
+        assert carousel.image_items[0].pixmap().toImage().pixelColor(0, 0) == Qt.GlobalColor.blue
+        carousel.update_images([])
+        assert not carousel.image_items
+    finally:
+        carousel.close()
+
+
 def test_live_theme_style_replacement_does_not_rewrite_new_paths() -> None:
     mixin = MainWindowThemeTabMixin()
     style = "url(/themes/standart/images/check.svg)"
@@ -910,6 +945,18 @@ def test_live_theme_style_replacement_handles_exact_styles() -> None:
     result = mixin._theme_style_replacer(replacements, {style})(style)
 
     assert result == "QWidget { color: #000000; }"
+
+def test_live_theme_exact_styles_skip_partial_search() -> None:
+    mixin = MainWindowThemeTabMixin()
+    style = "QWidget { color: #ffffff; }"
+    replacements = [(style, "none"), ("#ffffff", "#000000")]
+    with patch("portprotonqt.tabs.theme_tab.re.compile") as compile_pattern:
+        replace = mixin._theme_style_replacer(replacements, {style, ""})
+        compile_pattern.assert_not_called()
+    assert replace(style) == "none"
+    composite = style + " QLabel { color: #ffffff; }"
+    replace = mixin._theme_style_replacer(replacements, {style, composite})
+    assert replace(composite) == "none QLabel { color: #000000; }"
 
 def test_live_theme_style_replacements_skip_ambiguous_values() -> None:
     mixin = MainWindowThemeTabMixin()
@@ -949,6 +996,38 @@ def test_live_theme_refreshes_auto_size_button_padding() -> None:
     assert button._pad_bottom == 10
     assert button._pad_left == 20
     assert button._pad_right == 20
+
+
+def test_live_theme_component_scan_does_not_load_parent() -> None:
+    from portprotonqt.theme_manager import ThemeWrapper
+
+    mixin = cast(Any, MainWindowThemeTabMixin())
+    mixin.theme = ThemeWrapper(SimpleNamespace(__name__="child", HINT_BAR_STYLE="", HINTS_LABEL_STYLE=""))
+    mixin.component = SimpleNamespace(theme=None, current_theme_name="old")
+    with patch("portprotonqt.theme_manager.load_theme") as load:
+        mixin._update_theme_components(mixin.theme, "child")
+        load.assert_not_called()
+    assert mixin.component.theme is mixin.theme
+    assert mixin.component.current_theme_name == "child"
+
+
+def test_live_theme_only_updates_changed_control_hint_styles() -> None:
+    _application = QApplication.instance() or QApplication([])
+    mixin = cast(Any, MainWindowThemeTabMixin())
+    container = QWidget()
+    label = QWidget(container)
+    unchanged_style = "QWidget { padding: 1px; }"
+    changed_style = "QWidget { padding: 2px; }"
+    container.setStyleSheet(unchanged_style)
+    with patch.object(container, "setStyleSheet", wraps=container.setStyleSheet) as setter:
+        mixin.controlHintsWidget = container
+        mixin.hintTextLabels = [label]
+        mixin._update_theme_components(
+            SimpleNamespace(HINT_BAR_STYLE=unchanged_style, HINTS_LABEL_STYLE=changed_style),
+            "standart",
+        )
+        setter.assert_not_called()
+    assert label.styleSheet() == changed_style
 
 
 def test_live_theme_rebuilds_library_when_layout_mode_changes() -> None:
@@ -1307,6 +1386,126 @@ def test_qt_color_scheme_change_ignores_theme_repolish(
     mixin._on_qt_color_scheme_changed(Qt.ColorScheme.Light)
 
     mixin._on_system_theme_detected.assert_not_called()
+
+def test_live_theme_defers_only_hidden_widgets_with_work(monkeypatch: MonkeyPatch) -> None:
+    window = MagicMock()
+    old_theme = SimpleNamespace()
+    theme = SimpleNamespace()
+    window.theme = old_theme
+    window.current_theme_name = "standart"
+    window.theme_manager.get_cached_icon_names.return_value = ({}, {})
+    window.theme_manager.apply_theme.return_value = theme
+    window.styleSheet.return_value = ""
+    window._theme_replacement_cache = {}
+    window._theme_update_generation = 0
+    window._theme_style_replacements.return_value = []
+    window._theme_icon_path_replacements.return_value = []
+    window._theme_style_replacer.return_value = lambda style: style
+    window._get_named_theme_style.return_value = None
+    unchanged = SimpleNamespace(isVisible=lambda: False, styleSheet=lambda: "")
+    changed = SimpleNamespace(isVisible=lambda: False, styleSheet=lambda: "old")
+    refreshed = SimpleNamespace(
+        isVisible=lambda: False, styleSheet=lambda: "", refresh_theme=MagicMock(),
+    )
+    window.findChildren.return_value = [unchanged, changed, refreshed]
+    window._get_named_theme_style.side_effect = (
+        lambda widget, _theme: "new" if widget is changed else None
+    )
+    schedule = MagicMock()
+    monkeypatch.setattr("portprotonqt.tabs.theme_tab.QTimer.singleShot", schedule)
+
+    MainWindowThemeTabMixin._apply_theme_live(window, "standart-light")
+
+    schedule.assert_called_once()
+    delay, callback = schedule.call_args.args
+    assert delay > 0
+    window.setUpdatesEnabled.assert_called_with(True)
+    window.update.assert_called_once_with()
+    window._apply_deferred_theme_updates.assert_not_called()
+    callback()
+    window._apply_deferred_theme_updates.assert_called_once_with(
+        [(changed, "new", None), (refreshed, "", refreshed.refresh_theme)], theme, 1,
+    )
+
+
+@mark.parametrize("child", [False, True])
+@mark.parametrize("active", [False, True])
+def test_live_theme_restores_input_filters_on_failure(
+    monkeypatch: MonkeyPatch, child: bool, active: bool,
+) -> None:
+    app = MagicMock(spec=QApplication)
+    window = MagicMock()
+    widget = MagicMock(spec=QWidget) if child else window
+    app.activeWindow.return_value = window if active else None
+    monkeypatch.setattr(QApplication, "instance", lambda: app)
+    widget.setStyleSheet.side_effect = RuntimeError("style failed")
+
+    with raises(RuntimeError, match="style failed"):
+        MainWindowThemeTabMixin._set_widget_theme_style(window, widget, "new")
+
+    assert [args[0] for args, _ in app.removeEventFilter.call_args_list] == [window.input_manager, window]
+    assert [args[0] for args, _ in app.installEventFilter.call_args_list] == [window, window.input_manager]
+
+
+def test_live_theme_preserves_filters_with_active_dialog(monkeypatch: MonkeyPatch) -> None:
+    app = MagicMock(spec=QApplication)
+    app.activeWindow.return_value = MagicMock(spec=QMessageBox)
+    monkeypatch.setattr(QApplication, "instance", lambda: app)
+    window = MagicMock()
+    widget = MagicMock(spec=QWidget)
+
+    MainWindowThemeTabMixin._set_widget_theme_style(window, widget, "new")
+
+    widget.setStyleSheet.assert_called_once_with("new")
+    app.removeEventFilter.assert_not_called()
+    app.installEventFilter.assert_not_called()
+
+
+def test_live_theme_rapid_switch_uses_pending_style(monkeypatch: MonkeyPatch) -> None:
+    window = MagicMock()
+    window.theme = SimpleNamespace(CARD_STYLE="middle")
+    window.current_theme_name = "middle"
+    window.theme_manager.apply_theme.return_value = SimpleNamespace(CARD_STYLE="last")
+    window.theme_manager.get_cached_icon_names.return_value = ({}, {})
+    window._theme_update_generation = 1
+    window._theme_replacement_cache = {}
+    window._theme_style_replacements.return_value = [("middle", "last")]
+    window._theme_icon_path_replacements.return_value = []
+    window._theme_style_replacer = MainWindowThemeTabMixin()._theme_style_replacer
+    window._get_named_theme_style.return_value = None
+    window.styleSheet.return_value = ""
+    widget = MagicMock(spec=QWidget)
+    widget.styleSheet.return_value = "first"
+    widget.isVisible.return_value = False
+    window.findChildren.return_value = [widget]
+    window._pending_theme_updates = [(widget, "middle", None)]
+    monkeypatch.setattr(QTimer, "singleShot", MagicMock())
+
+    MainWindowThemeTabMixin._apply_theme_live(window, "last")
+
+    assert window._pending_theme_updates == [(widget, "last", None)]
+    widget.setStyleSheet.assert_not_called()
+
+
+def test_deferred_theme_update_yields_after_expensive_widget(monkeypatch: MonkeyPatch) -> None:
+    mixin = cast(Any, MainWindowThemeTabMixin())
+    mixin._theme_update_generation = 1
+    first, second = MagicMock(), MagicMock()
+    schedule = MagicMock()
+    monkeypatch.setattr(QTimer, "singleShot", schedule)
+    monkeypatch.setattr("portprotonqt.tabs.theme_tab.THEME_STYLE_BATCH_BUDGET_MS", 0)
+    monkeypatch.setattr("portprotonqt.tabs.theme_tab.isValid", lambda _widget: True)
+    updates = [(first, "a", None), (second, "b", None)]
+
+    mixin._apply_deferred_theme_updates(updates, object(), 1)
+
+    first.setStyleSheet.assert_called_once_with("a")
+    second.setStyleSheet.assert_not_called()
+    schedule.assert_called_once()
+    schedule.call_args.args[1]()
+    second.setStyleSheet.assert_called_once_with("b")
+    assert not updates
+
 
 def test_deferred_theme_update_applies_current_generation(
     monkeypatch: MonkeyPatch,
