@@ -814,7 +814,8 @@ class ClickablePixmapItem(QGraphicsPixmapItem):
         self._click_start_position = None
         self.setAcceptedMouseButtons(Qt.MouseButton.LeftButton)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
-        self.update_pixmap()  # Set initial pixmap
+        if carousel is None:
+            self.update_pixmap()
 
     def update_pixmap(self, height=300):
         """Update the displayed pixmap by scaling from the original high-resolution pixmap."""
@@ -904,6 +905,7 @@ class ImageCarousel(QGraphicsView):
             self.image_items.append(item)
             x += item.pixmap().width() / device_pixel_ratio + x_offset
 
+        self._scene_scale = (self.max_height, device_pixel_ratio)
         self.setSceneRect(0, 0, x, self.max_height)
 
     def create_arrows(self):
@@ -947,7 +949,8 @@ class ImageCarousel(QGraphicsView):
         self.prevArrow.move(margin, (self.height() - self.prevArrow.height()) // 2)
         self.nextArrow.move(self.width() - self.nextArrow.width() - margin,
                             (self.height() - self.nextArrow.height()) // 2)
-        self.update_scene()  # Re-scale images on resize
+        if self._scene_scale != (self.max_height, get_device_pixel_ratio()):
+            self.update_scene()
         self.update_arrows_visibility()
 
     def animate_scroll(self, end_value):

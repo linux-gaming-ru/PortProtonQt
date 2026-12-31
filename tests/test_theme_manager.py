@@ -567,6 +567,22 @@ class TestInjectParentThemeConstants:
 
 
 class TestReadThemeParentName:
+    def test_reuses_parent_until_file_changes(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from unittest.mock import patch
+
+        monkeypatch.setattr("portprotonqt.theme_manager._find_theme_folder", lambda _: str(tmp_path))
+        styles = tmp_path / "styles.py"
+        styles.write_text('THEME_INHERITS = "classic"\n')
+        with patch.object(ast, "parse", wraps=ast.parse) as parse:
+            assert _read_theme_parent_name("child") == "classic"
+            assert _read_theme_parent_name("child") == "classic"
+            parse.assert_called_once()
+            styles.write_text('THEME_INHERITS = "classic-light"\n')
+            assert _read_theme_parent_name("child") == "classic-light"
+            assert parse.call_count == 2
+            styles.unlink()
+            assert _read_theme_parent_name("child") == "standart"
+
     def test_reads_theme_inherits(self, tmp_path: Path, monkeypatch):
         theme_dir = tmp_path / "themes" / "mytheme"
         theme_dir.mkdir(parents=True)
@@ -816,6 +832,14 @@ class TestThemeStylesIntegrity:
 
         assert "color_preloader" in constants
         assert "TRANSPARENT_BACKGROUND_STYLE" in base
+
+    def test_standard_variants_reuse_library_list_style(self) -> None:
+        dark = load_theme("standart")
+        light = load_theme("standart-light")
+
+        assert light.LIST_WIDGET_STYLE == dark.LIST_WIDGET_STYLE
+        assert light.LIBRARY_LAYOUT_MODE == dark.LIBRARY_LAYOUT_MODE == "grid"
+        assert light._default_theme is None
 
     def test_standart_light_defines_shared_visual_constants(self):
         content = self._read_theme("standart-light")

@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import xml.etree.ElementTree as ET
+from functools import lru_cache
 from typing import Any, cast
 import orjson
 from dbus_fast import BusType
@@ -421,18 +422,28 @@ def _find_theme_folder(theme_name: str) -> str | None:
 
 
 def _read_theme_parent_name(theme_name: str) -> str | None:
+    if theme_name == "standart":
+        return None
     theme_folder = _find_theme_folder(theme_name)
     if not theme_folder:
         return _get_parent_theme_name(theme_name)
 
     styles_file = os.path.join(theme_folder, "styles.py")
     try:
-        with open(styles_file, encoding="utf-8") as source_file:
-            tree = ast.parse(source_file.read(), filename=styles_file)
+        info = os.stat(styles_file)
+        version = (info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+        return _parse_theme_parent_name(theme_name, styles_file, version)
     except (OSError, SyntaxError) as e:
         logger.warning("Cannot read parent theme for '%s': %s", theme_name, e)
         return _get_parent_theme_name(theme_name)
 
+
+@lru_cache
+def _parse_theme_parent_name(
+    theme_name: str, styles_file: str, _version: tuple[int, int, int, int]
+) -> str | None:
+    with open(styles_file, encoding="utf-8") as source_file:
+        tree = ast.parse(source_file.read(), filename=styles_file)
     for node in tree.body:
         if not isinstance(node, ast.Assign):
             continue

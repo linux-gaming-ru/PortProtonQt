@@ -242,7 +242,7 @@ LIST_WIDGET_STYLE = f"""
     QWidget {{
         background: none;
         border:  {border_none} transparent;
-        border-radius: 25px;
+        border-radius: {border_radius_card};
     }}
 """
 
