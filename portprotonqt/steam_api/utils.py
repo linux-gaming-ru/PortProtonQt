@@ -102,7 +102,7 @@ def get_steam_runtime_library_paths() -> list[str]:
     """Return runtime library directories from all Steam installations."""
     runtime_paths = []
     for steam_path in _iter_existing_steam_data_dirs():
-        for runtime_dir in ("ubuntu12_32", "ubuntu12_64"):
+        for runtime_dir in ("steamrt32", "steamrt64", "ubuntu12_32", "ubuntu12_64"):
             library_path = steam_path / runtime_dir
             if library_path.is_dir():
                 runtime_paths.append(str(library_path))

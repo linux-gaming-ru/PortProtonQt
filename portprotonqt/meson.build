@@ -229,6 +229,7 @@ install_data(
    'scripts_utils/prefix_backup.py',
    'scripts_utils/power_profiles.py',
    'scripts_utils/shortcut_tools.py',
+   'scripts_utils/steam_runtime.py',
   ],
   install_dir: pythondir / meson.project_name() / 'scripts_utils',
 )

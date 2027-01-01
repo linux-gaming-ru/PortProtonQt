@@ -471,9 +471,6 @@ def add_steam_compat_tool(force_install: bool = False) -> bool:
         f'ppqt_registered_launcher={shlex.quote(default_launcher)}\n'
         f'ppqt_host=({host_prefix})\n'
         '''
-# Remove Steam Runtime libraries
-unset LD_LIBRARY_PATH
-
 export STEAM_COMPAT=1
 
 launch_args=("$@")

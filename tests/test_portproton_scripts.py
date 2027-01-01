@@ -9,6 +9,65 @@ from unittest.mock import Mock, patch
 from pytest import mark, skip
 
 
+@mark.parametrize("enabled", ["0", "1"])
+def test_steamplay_runtime_follows_game_settings(tmp_path: Path, enabled: str) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").resolve()
+    (tmp_path / "123.exe.ppdb").write_text(f'export PW_USE_RUNTIME="{enabled}"\n')
+    result = subprocess.run(
+        ["bash", "-c", '''
+source "$1"
+pw_check_and_download_plugins() { :; }
+pw_skip_get_info() { :; }
+var_winedlloverride_update() { :; }
+pw_list_install_dll_in_prefix() { :; }
+gui_proton_downloader() { :; }
+init_wine_ver() { PROTON_RUNNER=/fake/proton; }
+check_wayland_session() { return 1; }
+python_module() {
+    [[ "$*" == 'steam_runtime /fake/proton' ]] || return 1
+    echo '/fake/runtime'
+}
+pw_init_runtime() {
+    printf '%s\\n' "$PW_USE_RUNTIME" "$PW_STEAM_RUNTIME_ENTRY"
+    exit 0
+}
+start_portproton
+''', "bash", str(helper)],
+        env={"PATH": os.defpath, "PW_STEAMPLAY": "1", "SteamAppId": "123",
+             "PW_EXE_FILE": str(tmp_path / "game.exe"), "STEAM_SCRIPTS": str(tmp_path),
+             "PW_USE_RUNTIME": "0" if enabled == "1" else "1"},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["0", "/fake/runtime" if enabled == "1" else ""]
+
+
+@mark.parametrize("verb", ["run", "waitforexitandrun"])
+def test_steamplay_launch_uses_runtime_entry_point(tmp_path: Path, verb: str) -> None:
+    helper = Path("build-aux/share/portproton/scripts/functions_helper").resolve()
+    runtime = tmp_path / "Steam Linux Runtime entry point"
+    runtime.write_text('#!/bin/bash\n[[ ! -v LD_LIBRARY_PATH ]] || exit 2\nprintf "%s\\n" "$@"\nexit 37\n')
+    runtime.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-c", '''
+source "$1"
+start_portproton() { :; }
+get_and_set_reg_file() { :; }
+portwine_launch 'game argument'
+''', "bash", str(helper)],
+        env={"PATH": os.defpath, "PW_LOG": "1", "PW_STEAMPLAY": "1",
+             "PATH_TO_GAME": str(tmp_path), "PW_STEAM_RUNTIME_ENTRY": str(runtime),
+             "PW_STEAMPLAY_WORKDIR": str(tmp_path) if verb == "run" else "",
+             "PROTON_RUNNER": "/fake proton", "PW_EXE_FILE": "/fake game.exe",
+             "LD_LIBRARY_PATH": "/host-only"},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 37, result.stderr
+    assert result.stdout.splitlines()[-6:] == [
+        f"--verb={verb}", "--", "/fake proton", verb, "/fake game.exe", "game argument",
+    ]
+
+
 @mark.parametrize("case", [
     ("0", "0", "", ""),
     ("1", "1", "", ""),
@@ -873,6 +932,37 @@ printenv GST_PLUGIN_FEATURE_RANK
              'GST_PLUGIN_FEATURE_RANK': user}, capture_output=True, text=True, check=True,
     )
     assert result.stdout.strip() == (f'{ranks},{user}' if ranks else user)
+
+
+@mark.parametrize("steamplay", ["0", "1"])
+def test_system_gstreamer_survives_proton_plugin_path_override(tmp_path: Path, steamplay: str) -> None:
+    plugins = tmp_path / "host/gstreamer-1.0"
+    plugins.mkdir(parents=True)
+    core = plugins / "libgstcoreelements.so"
+    core.touch()
+    host_library = plugins.parent / "libavformat.so.63"
+    (plugins.parent / "libavformat.so.63.0").touch()
+    host_library.symlink_to("libavformat.so.63.0")
+    wine = tmp_path / "wine"
+    bundled = wine / "lib/x86_64-linux-gnu"
+    bundled.mkdir(parents=True)
+    (bundled / host_library.name).touch()
+    script = r'''
+source "$1"
+python_module() { printf '1\t%s\t\n' "$CORE"; }
+pw_use_system_gstreamer
+printf '%s\n' "$GST_PLUGIN_PATH_1_0" "$PW_LD_PRELOAD"
+'''
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", "build-aux/share/portproton/scripts/functions_helper"],
+        env={"PATH": os.defpath, "CORE": str(core), "WINEDIR": str(wine), "PW_STEAMPLAY": steamplay,
+             "GST_PLUGIN_PATH_1_0": "/custom/plugins", "PW_LD_PRELOAD": "/custom/library.so"},
+        capture_output=True, text=True, check=True,
+    )
+    expected = ["/custom/plugins", "/custom/library.so"]
+    if steamplay == "1":
+        expected = [f"{expected[0]}:{plugins}", f"{expected[1]}:{host_library}"]
+    assert result.stdout.splitlines() == expected
 
 
 def test_gstreamer_unavailable() -> None:

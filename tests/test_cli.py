@@ -134,6 +134,7 @@ def test_steam_wrapper_forwards_install_script_evaluator(
     launcher.parent.mkdir(parents=True)
     launcher.write_text(
         '#!/bin/bash\n[[ -z "$FLATPAK_ID" ]] || exit 2\n'
+        '[[ "$LD_LIBRARY_PATH" == "$EXPECTED_RUNTIME_PATH" ]] || exit 3\n'
         'if [[ "$1" == --reinstall-steam-compat-tool ]]; then\n'
         '    printf "reinstalled\\n"\n    exit 0\nfi\nprintf "%s\\n" "$PWD" "$@"\nexit 37\n'
     )
@@ -150,7 +151,8 @@ def test_steam_wrapper_forwards_install_script_evaluator(
     evaluator.touch()
     vdf = "legacycompat\\evaluatorscript_1222700.vdf"
 
-    env = {"PATH": os.defpath}
+    runtime_path = str(tmp_path / "steamrt64")
+    env = {"PATH": os.defpath, "LD_LIBRARY_PATH": runtime_path, "EXPECTED_RUNTIME_PATH": runtime_path}
     if flatpak_steam:
         env["FLATPAK_ID"] = "com.valvesoftware.Steam"
     if explicit_launcher:
