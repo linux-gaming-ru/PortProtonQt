@@ -683,9 +683,10 @@ class ExeSettingsDialog(
             self.current_settings['PW_PLUGINS_VER'] = self.plugins_ver
 
         if self.game_source == "steam":
+            # Steam uses its own container instead of the bundled PortProton runtime.
+            self.blocked_keys.discard("PW_USE_RUNTIME")
             self.blocked_keys.update({
                 "PW_USE_GSTREAMER",
-                "PW_USE_RUNTIME",
                 "PW_DGVOODOO2",
                 "PW_USE_D3D_EXTRAS",
                 "PW_USE_GALLIUM_NINE",

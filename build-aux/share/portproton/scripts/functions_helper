@@ -1728,8 +1728,11 @@ stop_portproton () {
 
     kill_portwine
     [[ -n $PW_WINELIB ]] && try_remove_dir "${PW_WINELIB}/var"
-    find "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c/" -maxdepth 1 -type f -name "*.tmp" -delete
-    pw_auto_create_shortcut
+    if [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
+        local drive_c="${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c"
+        [[ -n "${PW_PREFIX_NAME:-}" && -d "$drive_c" ]] && find "$drive_c/" -maxdepth 1 -type f -name "*.tmp" -delete
+        pw_auto_create_shortcut
+    fi
     add_in_stop_portproton
     pw_restore_power_profile
 
@@ -3022,10 +3025,25 @@ pw_use_system_gstreamer () {
     plugins="${core%/*}"
     export GST_PLUGIN_SYSTEM_PATH_1_0="${GST_PLUGIN_SYSTEM_PATH_1_0-${GST_PLUGIN_SYSTEM_PATH-$plugins}}"
     export PW_LD_LIBRARY_PATH="${plugins%/*}${PW_LD_LIBRARY_PATH:+:$PW_LD_LIBRARY_PATH}"
+    local wine_lib plugin_dir paths="${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH:-}}"
+    if [[ "${PW_STEAMPLAY:-}" == 1 && "$GST_PLUGIN_SYSTEM_PATH_1_0" == "$plugins" ]] ; then
+        # Proton replaces GST_PLUGIN_SYSTEM_PATH_1_0 and prepends its bundled libraries.
+        local host_lib="${plugins%/*}" library
+        paths+="${paths:+:}$plugins"
+        export GST_PLUGIN_PATH_1_0="$paths"
+        for library in "$host_lib"/libgst*-1.0.so.0 "$host_lib"/libav{codec,filter,format,util}.so.* \
+            "$host_lib"/libsw{resample,scale}.so.* ; do
+            [[ -L "$library" && -f "$library" ]] || continue
+            for wine_lib in "$WINEDIR/lib" "$WINEDIR/lib64" "$WINEDIR"/lib/*-linux-gnu ; do
+                [[ -f "$wine_lib/${library##*/}" ]] || continue
+                export PW_LD_PRELOAD="${PW_LD_PRELOAD:+$PW_LD_PRELOAD:}$library"
+                break
+            done
+        done
+    fi
     [[ "$has_capssetter" == 0 && -n "$GST_PLUGIN_SYSTEM_PATH_1_0" ]] || return 0
 
     # Load only Wine's debug plugin, leaving system decoder discovery intact.
-    local wine_lib plugin_dir paths="${GST_PLUGIN_PATH_1_0-${GST_PLUGIN_PATH:-}}"
     for wine_lib in "$WINEDIR/lib" "$WINEDIR/lib64" "$WINEDIR"/lib/*-linux-gnu ; do
         [[ -f "$wine_lib/gstreamer-1.0/libgstdebug.so" ]] || continue
         plugin_dir="$PW_TMPFS_PATH/gst-compat/${wine_lib##*/}"
@@ -3038,6 +3056,8 @@ pw_use_system_gstreamer () {
 }
 
 start_portproton () {
+    local use_steam_runtime=0
+    PW_STEAM_RUNTIME_ENTRY=""
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
         if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
             PATH_TO_GAME="$PW_STEAMPLAY_WORKDIR"
@@ -3059,6 +3079,7 @@ start_portproton () {
     pw_check_and_download_plugins
 
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
+        use_steam_runtime="${PW_USE_RUNTIME:-0}"
         export PW_USE_RUNTIME="0"
         export PW_USE_SUPPLIED_DXVK_VKD3D="1"
     else
@@ -3136,6 +3157,11 @@ start_portproton () {
 
     init_wine_ver
 
+    if [[ "$use_steam_runtime" == "1" ]] ; then
+        PW_STEAM_RUNTIME_ENTRY=$(python_module steam_runtime "$PROTON_RUNNER") \
+            || fatal "${PW_STEAM_RUNTIME_ENTRY:-Cannot resolve the Steam Linux Runtime required by $PW_WINE_USE}"
+    fi
+
     if [[ "$PW_USE_OBS_VKCAPTURE" == "1" ]] ; then
         export OBS_VKCAPTURE="1"
         export PW_USE_SYSTEM_VK_LAYERS="1"
@@ -3152,9 +3178,9 @@ start_portproton () {
     pw_init_runtime
 
     if [[ "${PW_USE_GSTREAMER}" == "1" ]] ; then
-        if [[ "$PW_USE_RUNTIME" == 0 ]] ; then
+        if [[ -z "${PW_STEAM_RUNTIME_ENTRY:-}" && "$PW_USE_RUNTIME" == 0 ]] ; then
             pw_use_system_gstreamer
-        else
+        elif [[ "$PW_USE_RUNTIME" == 1 ]] ; then
             if [[ -d "${WINEDIR}/lib64/gstreamer-1.0" ]]
             then export GST_PLUGIN_SYSTEM_PATH_1_0="${WINEDIR}/lib64/gstreamer-1.0:${WINEDIR}/lib/gstreamer-1.0"
             elif  [[ -d "${WINEDIR}/lib/x86_64-linux-gnu/gstreamer-1.0" ]]
@@ -4669,15 +4695,23 @@ portwine_launch () {
     fi
 
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
-        local steamplay_ld_library_path steamplay_verb=waitforexitandrun
+        local steamplay_verb=waitforexitandrun
+        local -a steamplay_env=(env) steamplay_runtime=()
         if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
             steamplay_verb=run
         fi
         cd "${PATH_TO_GAME}" || fatal "${PATH_TO_GAME} not found"
-        steamplay_ld_library_path="${LD_LIBRARY_PATH}:${STEAM_RUNTIME_LIBRARY_PATH}:${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
+        if [[ -n "${PW_STEAM_RUNTIME_ENTRY:-}" ]] ; then
+            steamplay_env+=( -u LD_LIBRARY_PATH )
+            steamplay_runtime=("$PW_STEAM_RUNTIME_ENTRY" "--verb=$steamplay_verb" --)
+        else
+            steamplay_env+=(
+                "PATH=${PW_PLUGINS_PATH}/portable/bin${PATH:+:$PATH}"
+                "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
+            )
+        fi
         ${PW_RUN_GAMESCOPE} \
-        env \
-        LD_LIBRARY_PATH="${steamplay_ld_library_path}" \
+        "${steamplay_env[@]}" \
         LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}${PW_LD_PRELOAD}" \
         VK_ADD_IMPLICIT_LAYER_PATH="${PW_VK_LAYER_PATH}" \
         VK_ADD_LAYER_PATH="${PW_VK_LAYER_PATH}" \
@@ -4686,7 +4720,7 @@ portwine_launch () {
         ${PW_GAMEMODERUN_SLR} \
         ${PW_INHIBIT_SLR} \
         ${PW_TASKSET_SLR} \
-        "${PROTON_RUNNER}" "$steamplay_verb" "${PW_STEAMPLAY_URI:-$PW_EXE_FILE}" "$@"
+        "${steamplay_runtime[@]}" "${PROTON_RUNNER}" "$steamplay_verb" "${PW_STEAMPLAY_URI:-$PW_EXE_FILE}" "$@"
         return $?
     fi
 
