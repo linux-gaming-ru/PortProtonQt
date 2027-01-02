@@ -173,17 +173,24 @@ class DetailBackgroundAnimations:
                 ((x + drift) % 1.0) * rect.width(),
                 (fall - cycle) * (rect.height() + 2 * radius) - radius,
             )
-            color.setAlphaF(config["opacity"] * (1 + depth) / 2)
+            opacity = config["opacity"] * (1 + depth) / 2
+            if state["effect"] == "snow":
+                opacity *= math.sin(math.pi * (fall - cycle))
+            color.setAlphaF(opacity)
+            if hits is not None:
+                hits.append((index, cycle, position, radius))
             if filled:
                 painter.setBrush(color)
+            elif radius <= config.get("dot_radius", 0):
+                painter.setPen(QPen(color, radius * 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                painter.drawPoint(position)
+                continue
             else:
                 pen.setColor(color)
                 painter.setPen(pen)
             transform = QTransform.fromTranslate(position.x(), position.y())
             transform.scale(radius, radius)
             painter.drawPath(transform.map(shape))
-            if hits is not None:
-                hits.append((index, cycle, position, radius))
         if "burst" in state:
             self._paint_burst(painter, state)
 

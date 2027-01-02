@@ -552,6 +552,26 @@ class TestDetailBackgroundAnimations:
             assert manager._states[page]["effect"] == effect
             assert manager._states[page]["timer"] is None
 
+    def test_full_height_snow_fades_and_draws_small_particles_as_dots(self) -> None:
+        manager = DetailBackgroundAnimations()
+        painter = MagicMock()
+        state = {
+            "effect": "snow", "phase": 0, "hits": [],
+            "particles": [(0.5, 0.5, 0, None)],
+            "config": {"snow": {
+                "color": "#ffffff", "radius_min": 1, "radius_range": 4,
+                "dot_radius": 2, "opacity": 1, "drift": 0, "fall_speed": 1,
+            }},
+        }
+        rect = QRectF(0, 0, 800, 600)
+        manager._paint_particles(painter, rect, state)
+        painter.drawPoint.assert_called_once_with(QPointF(400, 300))
+        peak = painter.setPen.call_args.args[0].color().alpha()
+        state["phase"] = 0.4
+        manager._paint_particles(painter, rect, state)
+        assert 0 < painter.setPen.call_args.args[0].color().alpha() < peak
+        assert state["hits"][0][2] == painter.drawPoint.call_args.args[0]
+
     @mark.parametrize("effect", ["snow", "bat"])
     @mark.parametrize("prefix", ["", "static_", "click_"])
     def test_particle_modes(self, effect: str, prefix: str, monkeypatch: MonkeyPatch) -> None:
