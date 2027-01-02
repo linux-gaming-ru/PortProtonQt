@@ -18,7 +18,6 @@ from portprotonqt.steam_api.utils import (
     convert_steam_id,
     decode_text,
     get_steam_launch_commands,
-    get_steam_runtime_library_paths,
     get_steam_compatibilitytools_dir,
     get_steam_compat_tool,
     get_last_steam_user,
@@ -584,7 +583,9 @@ class TestDecodeText:
         assert decode_text("hello world") == "hello world"
 
 
-def test_proton_runtime_is_resolved_from_steam_library_manifest(tmp_path: Path) -> None:
+def test_proton_runtime_is_resolved_from_steam_library_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
     from portprotonqt.scripts_utils import steam_runtime
 
     proton = tmp_path / "proton"
@@ -599,21 +600,15 @@ def test_proton_runtime_is_resolved_from_steam_library_manifest(tmp_path: Path) 
     with patch("portprotonqt.scripts_utils.steam_runtime.get_steam_home", return_value=steam), patch(
         "portprotonqt.scripts_utils.steam_runtime.get_steam_libs", return_value={steam, external},
     ):
-        with pytest.raises(steam_runtime.MissingSteamRuntime, match="4183110"):
-            steam_runtime.get_runtime_entry_point(proton)
-        with patch("portprotonqt.scripts_utils.steam_runtime.subprocess.run") as opener:
-            assert steam_runtime.main(proton) == 2
-            opener.assert_called_once()
-            assert opener.call_args.args[0] == ["xdg-open", "steam://install/4183110"]
-            opener.side_effect = FileNotFoundError("xdg-open")
-            assert steam_runtime.main(proton) == 1
-            opener.reset_mock()
-            (steamapps / "appmanifest_4183110.acf").write_text(
-                '"AppState"\n{\n"installdir" "runtime directory"\n}\n',
-            )
-            assert steam_runtime.main(proton) == 0
-            opener.assert_not_called()
-        assert steam_runtime.get_runtime_entry_point(proton) == entry
+        assert steam_runtime.main(proton) == 1
+        message = capsys.readouterr().out
+        assert "Steam Linux Runtime 4.0 (AppID 4183110)" in message
+        assert "Install it in Steam, then launch the game again." in message
+        (steamapps / "appmanifest_4183110.acf").write_text(
+            '"AppState"\n{\n"installdir" "runtime directory"\n}\n',
+        )
+        assert steam_runtime.main(proton) == 0
+        assert capsys.readouterr().out == f"{entry}\n"
 
 
 class TestIterExistingSteamDataDirs:
@@ -623,34 +618,6 @@ class TestIterExistingSteamDataDirs:
         with patch("portprotonqt.steam_api.utils.STEAM_DATA_DIRS", (str(steam_dir),)):
             result = _iter_existing_steam_data_dirs()
             assert len(result) == 1
-
-    def test_runtime_paths_from_all_installations(self, tmp_path: Path):
-        native_steam = tmp_path / "native"
-        snap_steam = tmp_path / "snap"
-        (native_steam / "ubuntu12_32").mkdir(parents=True)
-        (snap_steam / "ubuntu12_64").mkdir(parents=True)
-        steam_dirs = (str(native_steam), str(snap_steam))
-
-        with patch("portprotonqt.steam_api.utils.STEAM_DATA_DIRS", steam_dirs):
-            assert get_steam_runtime_library_paths() == [
-                str(native_steam / "ubuntu12_32"),
-                str(snap_steam / "ubuntu12_64"),
-            ]
-
-    def test_runtime_paths_from_steamrt_client(self, tmp_path: Path) -> None:
-        steam = tmp_path / "steam"
-        (steam / "steamrt32").mkdir(parents=True)
-        (steam / "steamrt64").mkdir()
-        (steam / "ubuntu12_32").mkdir()
-        (steam / "ubuntu12_64").mkdir()
-
-        with patch("portprotonqt.steam_api.utils.STEAM_DATA_DIRS", (str(steam),)):
-            assert get_steam_runtime_library_paths() == [
-                str(steam / "steamrt32"),
-                str(steam / "steamrt64"),
-                str(steam / "ubuntu12_32"),
-                str(steam / "ubuntu12_64"),
-            ]
 
     def test_skips_nonexistent(self):
         with patch("portprotonqt.steam_api.utils.STEAM_DATA_DIRS", ("/nonexistent/path",)):

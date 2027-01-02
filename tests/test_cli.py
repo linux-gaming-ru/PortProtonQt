@@ -86,7 +86,6 @@ def test_steam_launcher_uri_passes_to_start_script(
     app = silent_startup.app
     monkeypatch.setenv("STEAM_COMPAT", "1")
     monkeypatch.setattr(sys, "argv", ["portprotonqt", "--", target, "--tag", "two words"])
-    monkeypatch.setattr("portprotonqt.steam_api.get_steam_runtime_library_paths", lambda: [])
     run = MagicMock(return_value=SimpleNamespace(returncode=37))
     monkeypatch.setattr(app.subprocess, "run", run)
 

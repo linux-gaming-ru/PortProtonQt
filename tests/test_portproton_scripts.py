@@ -42,6 +42,32 @@ start_portproton
     assert result.stdout.splitlines() == ["0", "/fake/runtime" if enabled == "1" else ""]
 
 
+@mark.parametrize("steamplay", ["0", "1"])
+def test_steamplay_stop_skips_local_prefix_cleanup(tmp_path: Path, steamplay: str) -> None:
+    drive_c = tmp_path / "data/prefixes/local/drive_c"
+    drive_c.mkdir(parents=True)
+    temporary = drive_c / "test.tmp"
+    temporary.touch()
+    result = subprocess.run(
+        ["bash", "-c", '''
+source "$1"
+pw_remove_session_env() { :; }
+check_wayland_session() { return 0; }
+kill_portwine() { :; }
+pw_auto_create_shortcut() { echo shortcut; }
+add_in_stop_portproton() { :; }
+pw_restore_power_profile() { :; }
+stop_portproton
+''', "bash", "build-aux/share/portproton/scripts/functions_helper"],
+        env={"PATH": os.defpath, "PORT_DATA_PATH": str(tmp_path), "PW_STEAMPLAY": steamplay,
+             "PW_PREFIX_NAME": "" if steamplay == "1" else "local", "PW_LOG": "1"},
+        capture_output=True, text=True, check=True,
+    )
+    assert result.stderr == ""
+    assert result.stdout.strip() == ("" if steamplay == "1" else "shortcut")
+    assert temporary.exists() is (steamplay == "1")
+
+
 @mark.parametrize("verb", ["run", "waitforexitandrun"])
 def test_steamplay_launch_uses_runtime_entry_point(tmp_path: Path, verb: str) -> None:
     helper = Path("build-aux/share/portproton/scripts/functions_helper").resolve()
@@ -65,6 +91,29 @@ portwine_launch 'game argument'
     assert result.returncode == 37, result.stderr
     assert result.stdout.splitlines()[-6:] == [
         f"--verb={verb}", "--", "/fake proton", verb, "/fake game.exe", "game argument",
+    ]
+
+
+def test_steamplay_without_container_keeps_portable_libraries(tmp_path: Path) -> None:
+    proton = tmp_path / "proton"
+    proton.write_text('#!/bin/bash\nprintf "%s\\n" "$LD_LIBRARY_PATH" "$PATH"\n')
+    proton.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-c", '''
+source "$1"
+start_portproton() { :; }
+get_and_set_reg_file() { :; }
+portwine_launch
+''', "bash", "build-aux/share/portproton/scripts/functions_helper"],
+        env={"PATH": os.defpath, "PW_LOG": "1", "PW_STEAMPLAY": "1",
+             "PATH_TO_GAME": str(tmp_path), "PROTON_RUNNER": str(proton),
+             "PW_PLUGINS_PATH": "/plugins", "LD_LIBRARY_PATH": "/host",
+             "STEAM_RUNTIME_LIBRARY_PATH": "/steam-client"},
+        capture_output=True, text=True, check=True,
+    )
+    assert result.stdout.splitlines()[-2:] == [
+        "/host:/plugins/portable/lib/lib64:/plugins/portable/lib/lib32",
+        f"/plugins/portable/bin:{os.defpath}",
     ]
 
 

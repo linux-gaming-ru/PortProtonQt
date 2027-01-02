@@ -1,23 +1,10 @@
 """Resolve the Steam Linux Runtime required by a Proton installation."""
 
 import os
-import subprocess
 import sys
 from pathlib import Path
 
-from portprotonqt.logger import get_logger
 from portprotonqt.steam_api.utils import get_steam_home, get_steam_libs, safe_vdf_load
-
-logger = get_logger(__name__)
-INSTALL_REQUEST_TIMEOUT = 10
-
-
-class MissingSteamRuntime(ValueError):
-    """A Proton dependency that Steam has not installed yet."""
-
-    def __init__(self, appid: str) -> None:
-        self.install_url = f"steam://install/{appid}"
-        super().__init__(f"Steam Linux Runtime {appid} is not available; install it with {self.install_url}")
 
 
 def get_runtime_entry_point(proton: Path) -> Path | None:
@@ -40,32 +27,24 @@ def get_runtime_entry_point(proton: Path) -> Path | None:
             entry_point = steamapps / "common" / install_dir / "_v2-entry-point"
             if entry_point.is_file() and os.access(entry_point, os.X_OK):
                 return entry_point
-    raise MissingSteamRuntime(appid)
+    runtime_name = {
+        "1070560": "Steam Linux Runtime 1.0 (scout)",
+        "1391110": "Steam Linux Runtime 2.0 (soldier)",
+        "1628350": "Steam Linux Runtime 3.0 (sniper)",
+        "4183110": "Steam Linux Runtime 4.0",
+    }.get(appid, "Steam Linux Runtime")
+    raise ValueError(
+        f"This Proton build requires {runtime_name} (AppID {appid}). "
+        "Install it in Steam, then launch the game again.",
+    )
 
 
 def main(proton: Path) -> int:
-    """Print the entry point or ask Steam to install the missing dependency."""
+    """Return the entry point or an error message for the launch script."""
     try:
         entry_point = get_runtime_entry_point(proton)
-    except MissingSteamRuntime as error:
-        logger.error("%s", error)
-        env = os.environ.copy()
-        env.pop("LD_LIBRARY_PATH", None)
-        try:
-            subprocess.run(
-                ["xdg-open", error.install_url], env=env, stdout=subprocess.DEVNULL,
-                timeout=INSTALL_REQUEST_TIMEOUT, check=True,
-            )
-        except OSError as exc:
-            logger.warning("Could not open the Steam installation URL: %s", exc)
-        except subprocess.SubprocessError as exc:
-            logger.warning("Could not open the Steam installation URL: %s", exc)
-        else:
-            logger.info("Requested Steam runtime installation; launch the game again after installation")
-            return 2
-        return 1
     except ValueError as error:
-        logger.error("%s", error)
+        sys.stdout.write(f"{error}\n")
         return 1
     if entry_point is not None:
         sys.stdout.write(f"{entry_point}\n")

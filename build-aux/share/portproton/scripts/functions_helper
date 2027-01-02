@@ -1728,8 +1728,11 @@ stop_portproton () {
 
     kill_portwine
     [[ -n $PW_WINELIB ]] && try_remove_dir "${PW_WINELIB}/var"
-    find "${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c/" -maxdepth 1 -type f -name "*.tmp" -delete
-    pw_auto_create_shortcut
+    if [[ "${PW_STEAMPLAY:-}" != "1" ]] ; then
+        local drive_c="${PORT_DATA_PATH}/data/prefixes/${PW_PREFIX_NAME}/drive_c"
+        [[ -n "${PW_PREFIX_NAME:-}" && -d "$drive_c" ]] && find "$drive_c/" -maxdepth 1 -type f -name "*.tmp" -delete
+        pw_auto_create_shortcut
+    fi
     add_in_stop_portproton
     pw_restore_power_profile
 
@@ -3053,7 +3056,7 @@ pw_use_system_gstreamer () {
 }
 
 start_portproton () {
-    local use_steam_runtime=0 steam_runtime_status=0
+    local use_steam_runtime=0
     PW_STEAM_RUNTIME_ENTRY=""
     if [[ "${PW_STEAMPLAY:-}" == "1" ]] ; then
         if [[ -n "${PW_STEAMPLAY_WORKDIR:-}" ]] ; then
@@ -3155,12 +3158,8 @@ start_portproton () {
     init_wine_ver
 
     if [[ "$use_steam_runtime" == "1" ]] ; then
-        PW_STEAM_RUNTIME_ENTRY=$(python_module steam_runtime "$PROTON_RUNNER") || steam_runtime_status=$?
-        case "$steam_runtime_status" in
-            0) ;;
-            2) fatal "Steam Linux Runtime installation requested. Launch the game again after Steam finishes installing it." ;;
-            *) fatal "Cannot resolve the Steam Linux Runtime required by $PW_WINE_USE" ;;
-        esac
+        PW_STEAM_RUNTIME_ENTRY=$(python_module steam_runtime "$PROTON_RUNNER") \
+            || fatal "${PW_STEAM_RUNTIME_ENTRY:-Cannot resolve the Steam Linux Runtime required by $PW_WINE_USE}"
     fi
 
     if [[ "$PW_USE_OBS_VKCAPTURE" == "1" ]] ; then
@@ -4706,7 +4705,10 @@ portwine_launch () {
             steamplay_env+=( -u LD_LIBRARY_PATH )
             steamplay_runtime=("$PW_STEAM_RUNTIME_ENTRY" "--verb=$steamplay_verb" --)
         else
-            steamplay_env+=("LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${STEAM_RUNTIME_LIBRARY_PATH}:${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32")
+            steamplay_env+=(
+                "PATH=${PW_PLUGINS_PATH}/portable/bin${PATH:+:$PATH}"
+                "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${PW_PLUGINS_PATH}/portable/lib/lib64:${PW_PLUGINS_PATH}/portable/lib/lib32"
+            )
         fi
         ${PW_RUN_GAMESCOPE} \
         "${steamplay_env[@]}" \
